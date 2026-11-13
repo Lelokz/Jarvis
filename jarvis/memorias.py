@@ -48,6 +48,8 @@ def _caminho(ident: str) -> Path | None:
         return CASA / "CLAUDE.md"
     if ident == "recados":
         return CASA / "recados.md"
+    if ident == "whatsapp":
+        return PASTA / "whatsapp.md"
     tipo, _, nome = ident.partition(":")
     if not _ID.fullmatch(nome) or nome in (".", ".."):
         return None
@@ -88,6 +90,8 @@ def listar() -> list[dict]:
         saida.append(_item("jarvis", CASA / "CLAUDE.md", "personas", "Jarvis e Friday") | {"titulo": "Jarvis e Friday"})
     if (CASA / "recados.md").exists():
         saida.append(_item("recados", CASA / "recados.md", "recados", "Recados da NOVA") | {"titulo": "Recados da NOVA"})
+    if (PASTA / "whatsapp.md").exists():
+        saida.append(_item("whatsapp", PASTA / "whatsapp.md", "whatsapp", "WhatsApp: o que me avisar"))
     if GRUPOS.is_dir():
         for arq in sorted(GRUPOS.glob("*/memoria.md")):
             saida.append(_item(f"grupo:{arq.parent.name}", arq, "grupo", f"Grupo {arq.parent.name}"))

@@ -185,18 +185,19 @@ class WhatsApp:
             d = dt.datetime.fromisoformat(texto[:19])
         return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
 
-    def recebidas_desde(self, desde: dt.datetime) -> list[Mensagem]:
-        """Mensagens de OUTRAS pessoas chegadas depois de `desde`."""
+    def recebidas_desde(self, desde: dt.datetime, grupos: bool | None = None) -> list[Mensagem]:
+        """Mensagens de OUTRAS pessoas chegadas depois de `desde`. `grupos`: None =
+        o ajuste avisar_grupos; True = também as de grupo (a triagem lê tudo)."""
         linhas = self._consultar(
             "SELECT m.chat_jid, c.name, m.content, m.timestamp FROM messages m "
             "LEFT JOIN chats c ON c.jid = m.chat_jid "
-            "WHERE m.is_from_me = 0 ORDER BY m.timestamp DESC LIMIT 50")
+            "WHERE m.is_from_me = 0 ORDER BY m.timestamp DESC LIMIT 200")
         novas = []
         for jid, nome, texto, quando in linhas:
             q = self._quando(quando)
             if q <= desde:
                 continue
-            if not _conversa_que_avisa(jid, self.avisar_grupos):
+            if not _conversa_que_avisa(jid, self.avisar_grupos if grupos is None else grupos):
                 continue
             grupo = jid.endswith("@g.us")
             novas.append(Mensagem(jid, self._nome(jid, nome), texto or "(mídia)", q, grupo))
@@ -211,6 +212,30 @@ class WhatsApp:
             f"SELECT is_from_me, content FROM messages WHERE chat_jid IN ({marcas}) "
             "ORDER BY timestamp DESC LIMIT ?", (*jids, quantas))
         return [("você" if eu else nome, texto or "(mídia)") for eu, texto in reversed(linhas)]
+
+    def conversa(self, jid: str, quantas: int = 25) -> list[tuple[dt.datetime, str, str, bool]]:
+        """A conversa com hora e quem falou, mais antiga primeiro: (quando, quem,
+        texto, eu). Num grupo, quem é o nome de cada pessoa (13/11/2026, a triagem)."""
+        jids = [jid] if jid.endswith("@g.us") else self._jids_da_pessoa(jid)
+        marcas = ",".join("?" * len(jids))
+        linhas = self._consultar(
+            f"SELECT timestamp, sender, is_from_me, content, media_type FROM messages "
+            f"WHERE chat_jid IN ({marcas}) ORDER BY timestamp DESC LIMIT ?", (*jids, quantas))
+        saida = []
+        for t, remetente, eu, texto, midia in reversed(linhas):
+            if eu:
+                quem = "Léo"
+            elif jid.endswith("@g.us"):
+                r = remetente or ""
+                quem = self.nome_de(r if "@" in r else r + "@lid") if r else "alguém"
+            else:
+                quem = self.nome_de(jid)
+            saida.append((self._quando(t), quem, texto or f"({midia or 'mídia'})", bool(eu)))
+        return saida
+
+    def nome_do_grupo(self, jid: str) -> str:
+        linhas = self._consultar("SELECT name FROM chats WHERE jid = ?", (jid,))
+        return (linhas[0][0] if linhas and linhas[0][0] else "um grupo")
 
     def contatos(self) -> list[Contato]:
         """A agenda (nome salvo no celular), mais as conversas com nome conhecido.
@@ -233,7 +258,7 @@ class WhatsApp:
 
         for jid, nome in self._consultar(
                 "SELECT jid, name FROM chats ORDER BY last_message_time DESC"):
-            if not _conversa_que_avisa(jid, self.avisar_grupos):
+            if not _conversa_que_avisa(jid, self.avisar_grupos if grupos is None else grupos):
                 continue
             n = self.nome_de(jid, nome)
             k = chave(jid)

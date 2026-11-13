@@ -61,6 +61,7 @@ Item {
         case "grupo":    return "Grupo de WhatsApp";
         case "pessoa":   return "Pessoa";
         case "rotina":   return "Rotina: fala o nome ou toca em Rodar";
+        case "whatsapp": return "O que a NOVA te avisa do WhatsApp";
         default:         return "";
         }
     }
@@ -71,6 +72,7 @@ Item {
         case "grupo":    return "👥";
         case "pessoa":   return "👤";
         case "rotina":   return "↻";
+        case "whatsapp": return "💬";
         default:         return "•";
         }
     }
