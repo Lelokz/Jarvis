@@ -10,7 +10,9 @@ grupo, uma pessoa) é só um arquivo novo na pasta, e aparece na lista sozinha.
 - `recados`: os recados que o Jarvis do PC deixou para si mesmo;
 - `grupo:<id>`: a memória de um grupo de WhatsApp (memorias/grupos/<id>/
   memoria.md), escrita pelo Jarvis daquele grupo (anotações, lista, recados);
-- `pessoa:<nome>`: o que o Jarvis anotou sobre uma pessoa (memorias/pessoas/).
+- `pessoa:<nome>`: o que o Jarvis anotou sobre uma pessoa (memorias/pessoas/);
+- `rotina:<nome>`: uma rotina que o Léo ensinou por voz (memorias/rotinas/,
+  13/11/2026): nome, como chamar e os passos; tem o botão Rodar na tela.
 
 Salvar compara a versão que a tela abriu com a do disco: se o Jarvis mudou
 o arquivo enquanto o Léo editava, não sobrescreve (volta `conflito` com o
@@ -23,6 +25,7 @@ import datetime as dt
 import hashlib
 import os
 import re
+import unicodedata
 from pathlib import Path
 
 BASE = Path.home() / ".local/share/jarvis"
@@ -30,6 +33,7 @@ CASA = BASE / "casa"
 PASTA = BASE / "memorias"
 GRUPOS = PASTA / "grupos"
 PESSOAS = PASTA / "pessoas"
+ROTINAS = PASTA / "rotinas"
 _ID = re.compile(r"[\w.-]{1,80}")
 MAX_TEXTO = 200_000
 
@@ -51,6 +55,8 @@ def _caminho(ident: str) -> Path | None:
         return GRUPOS / nome / "memoria.md"
     if tipo == "pessoa":
         return PESSOAS / f"{nome}.md"
+    if tipo == "rotina":
+        return ROTINAS / f"{nome}.md"
     return None
 
 
@@ -88,7 +94,53 @@ def listar() -> list[dict]:
     if PESSOAS.is_dir():
         for arq in sorted(PESSOAS.glob("*.md")):
             saida.append(_item(f"pessoa:{arq.stem}", arq, "pessoa", arq.stem.replace("-", " ").title()))
+    saida += _rotinas_itens()
     return saida
+
+
+def _rotinas_itens() -> list[dict]:
+    if not ROTINAS.is_dir():
+        return []
+    return [_item(f"rotina:{arq.stem}", arq, "rotina", arq.stem.replace("-", " ").title())
+            for arq in sorted(ROTINAS.glob("*.md"))]
+
+
+def _simples(t: str) -> str:
+    t = unicodedata.normalize("NFD", t.lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
+
+
+def _nomes_da_rotina(arq: Path) -> list[str]:
+    """O título e os outros jeitos de chamar (a linha `Chamar: a, b, c`)."""
+    nomes = []
+    try:
+        for linha in arq.read_text(encoding="utf-8").splitlines()[:12]:
+            if linha.startswith("# "):
+                nomes.append(linha[2:])
+            elif linha.lower().startswith("chamar:"):
+                nomes += linha.split(":", 1)[1].split(",")
+    except OSError:
+        pass
+    return [n for n in (_simples(x) for x in nomes) if len(n) >= 4]
+
+
+def rotina_chamada(falado: str) -> tuple[str, Path] | None:
+    """A rotina cujo nome aparece no que ele falou (sem acento nem pontuação),
+    a de nome mais comprido se bater mais de uma. None = nenhuma."""
+    dito = f" {_simples(falado)} "
+    melhor = None
+    for item in _rotinas_itens():
+        arq = _caminho(item["id"])
+        for nome in _nomes_da_rotina(arq):
+            if f" {nome} " in dito and (melhor is None or len(nome) > melhor[0]):
+                melhor = (len(nome), item["titulo"], arq)
+    return (melhor[1], melhor[2]) if melhor else None
+
+
+def rotinas() -> list[str]:
+    """Os nomes das rotinas (o título de cada arquivo), para o cabeçalho do Claude."""
+    return [r["titulo"] for r in _rotinas_itens()]
 
 
 def ler(ident: str) -> dict:
