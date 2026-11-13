@@ -94,7 +94,7 @@ Window {
         onVisibleChanged: entrada.text = ""
         Rectangle {
             anchors.fill: parent; radius: 21
-            color: entrada.activeFocus ? "#202c33" : "transparent"
+            color: entrada.activeFocus ? "#2a3942" : "transparent"
             TextInput {
                 id: entrada
                 x: 18; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter

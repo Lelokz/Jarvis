@@ -34,21 +34,24 @@ Item {
     Rectangle {
         visible: c.campo
         objectName: "barraDeResponder"
+        z: 5        // 13/11: estava POR BAIXO do vidro do pop-up (por isso quase invisível)
         x: 14; width: c.largura - 28; height: 42; radius: 21
         anchors.bottom: parent.bottom; anchors.bottomMargin: 14
-        color: "#202c33"; border.width: 1; border.color: c.digitadas > 0 && !c.enviada ? "#25d366" : "transparent"
+        // 13/11: no teste real ela tava quase invisível: fundo e borda mais claros
+        color: "#2a3942"; border.width: 1.5; border.color: c.digitadas > 0 && !c.enviada ? "#25d366" : "#4a5d68"
         Text {
             x: 18; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 70; elide: Text.ElideLeft
             text: c.resposta !== "" && !c.enviada ? c.resposta.slice(0, c.digitadas) + (c.digitadas < c.resposta.length ? "▍" : "")
                                                   : "Responder… fala comigo ou clica aqui"
-            color: c.resposta !== "" && !c.enviada ? "#e9edef" : "#8696a0"; font.family: Estilo.familia; font.pixelSize: 15
+            color: c.resposta !== "" && !c.enviada ? "#ffffff" : "#c5ced3"; font.family: Estilo.familia; font.pixelSize: 15
         }
         Rectangle {
             anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
-            width: 34; height: 34; radius: 17; color: "#25d366"
+            width: 36; height: 36; radius: 18; color: "#00a884"
+            border.width: 2; border.color: "#5ee3a8"
             scale: c.digitadas > 0 && c.digitadas >= c.resposta.length && !c.enviada ? 1.25 : 1
             Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
-            Text { anchors.centerIn: parent; text: "➤"; color: "#0b141a"; font.pixelSize: 15 }
+            Text { anchors.centerIn: parent; anchors.horizontalCenterOffset: 1; text: "➤"; color: "#ffffff"; font.pixelSize: 17; font.bold: true }
         }
     }
     Vidro { anchors.fill: parent; cor: "#25d366"; acesa: 0.3 }
@@ -88,7 +91,7 @@ Item {
                         anchors { right: parent.right; rightMargin: 10; bottom: parent.bottom; bottomMargin: 5 }
                         spacing: 3
                         Text { text: model.hora || ""; color: "#8696a0"; font.pixelSize: 11; font.family: Estilo.familia }
-                        Text { visible: bolha.parent.minha; text: "✓✓"; font.pixelSize: 12; color: "#8696a0"
+                        Text { visible: bolha.parent.minha; text: "✓✓"; font.pixelSize: 12; color: "#8696a0"; font.letterSpacing: -5
                                SequentialAnimation on color {
                                    running: bolha.parent.visible
                                    PauseAnimation { duration: 900 }

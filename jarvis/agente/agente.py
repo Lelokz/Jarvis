@@ -338,6 +338,7 @@ class Agente:
         self.voz = None
         # Pedido de bloquear a tela: o Ciclo bloqueia quando a fala terminar.
         self.bloquear_ao_terminar = False
+        self.dormir_ao_terminar = False
         # Os dois cérebros (config [agente] modelo_rapido): o rápido atende; o
         # pedido pesado ele passa para o forte (ferramenta chamar_o_opus).
         self._subir = False     # o rápido pediu o Opus: ao fim do turno, troca
@@ -422,6 +423,7 @@ class Agente:
             cor_do_cursor=self._cor_do_cursor,
             ajudante=self._ajudante,
             palco=self._palco,
+            dormir=self._dormir,
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()
@@ -1257,6 +1259,11 @@ class Agente:
                 "O usuário não deixou (ou não respondeu a tempo). Não faça; diga em uma frase "
                 "que deixou sem fazer."),
         }}
+
+    def _dormir(self) -> str:
+        """13/11: dormir por entendimento (não por frase exata): o Ciclo dorme quando a fala acabar."""
+        self.dormir_ao_terminar = True
+        return "Feito: você dorme assim que terminar de falar."
 
     def _bloquear_pc(self) -> str:
         from jarvis.nucleo import tela

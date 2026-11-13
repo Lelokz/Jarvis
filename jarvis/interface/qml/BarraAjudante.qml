@@ -59,10 +59,10 @@ Window {
         else if (visible) { entrar.stop(); sair.restart() }
     }
     onVisibleChanged: if (visible && abrindo === 0) entrar.restart()
-    NumberAnimation { id: entrar; target: barra; property: "abrindo"; to: 1; duration: 900 }
+    NumberAnimation { id: entrar; target: barra; property: "abrindo"; to: 1; duration: 1400 }
     SequentialAnimation {
         id: sair
-        NumberAnimation { target: barra; property: "abrindo"; to: 0; duration: 450; easing.type: Easing.InBack }
+        NumberAnimation { target: barra; property: "abrindo"; to: 0; duration: 750; easing.type: Easing.InCubic }
         ScriptAction { script: barra.visible = false }
     }
 
@@ -112,6 +112,7 @@ Window {
 
     Canvas {
         id: tela
+        opacity: Math.min(1, barra.abrindo * 2.5)     // aparece/some junto com a mola
         anchors.fill: parent
         renderTarget: Canvas.FramebufferObject
         property var alt: []
@@ -154,8 +155,10 @@ Window {
             var modo = barra.pausado ? "parado" : barra.modo
             var rms = modo === "falando" ? barra.nivelFala : modo === "ouvindo" ? barra.nivelMic : 0
             rmsS += (rms - rmsS) * (rms > rmsS ? 0.6 : 0.18)
-            var cx = W / 2, base = H - 90
             var k = barra.abrindo
+            // 13/11: abrir/fechar bem visível: sobe de baixo enquanto a bolinha estica (e desce ao fechar)
+            var sk = Math.min(1, k * 1.5), sobe = Math.pow(1 - sk, 3) * 80
+            var cx = W / 2, base = H - 90 + sobe
             var w = 72 + (820 - 72) * mola((k - 0.25) / 0.75), h = 72 * Math.min(1, mola(k * 2.2))
             w += rmsS * 26
             var x = cx - w / 2, y = base - h / 2
@@ -244,6 +247,9 @@ Window {
     Esfera {
         id: atomo
         width: Math.round(62 * barra.escala); height: width
+        // nasce fora da vista: antes do 1º desenho ele piscava lá em cima (13/11)
+        y: barra.height
+        opacity: Math.min(1, barra.abrindo * 3)
         cor: barra.corAlvo
         corDeFundo: "#090c12"
         velocidade: barra.modo === "pensando" ? 3.2 : barra.modo === "parado" ? 0.7 : 1.5

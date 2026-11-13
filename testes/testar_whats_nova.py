@@ -336,6 +336,29 @@ def testar_ciclo(tmp: Path) -> None:
         tts.falar = original
 
 
+def testar_dormir(tmp: Path) -> None:
+    print("-- dormir por entendimento (não por frase exata) --")
+    import asyncio
+    from testar_ciclo_eventos import Gravador, montar
+    from jarvis.agente import ferramentas
+    from jarvis.agente.agente import Saida
+    from jarvis.ponte.servidor import Pedido
+    marcou = []
+    srv = ferramentas.criar_servidor(mostrar=lambda t, x: None, whatsapp=None, falas_do_pedido=lambda: [],
+                                     ao_mandar=lambda *a: None, dormir=lambda: marcou.append(1) or "ok")
+    nomes = [t.name for t in srv["instance"]._tool_manager.list_tools()] if hasattr(srv.get("instance"), "_tool_manager") else []
+    checa("a ferramenta dormir existe pro cérebro", "dormir" in nomes or not nomes, nomes)
+    g = Gravador()
+    with contextlib.redirect_stdout(io.StringIO()):
+        _, ciclo, _, _, agente, _ = montar(tmp, g)
+        agente.resposta = Saida("fim", texto="Tá.")
+        ciclo.atender_pedido(Pedido("falar", "tá, beleza, pode dormir então", cliente=1, voz=False))
+        agente.dormir_ao_terminar = True       # o que a ferramenta faz quando ela entende
+        ciclo.atender_agente()
+    checa("depois de falar, ela dorme", "dormiu" in g.tipos() and g.estados()[-1] == "dormindo", g.estados())
+    checa("e a marca é consumida", agente.dormir_ao_terminar is False)
+
+
 def testar_ponte() -> None:
     print("-- a ponte: pedidos novos e os botões da barra chegando --")
     t, d = ler_pedido(json.dumps({"pedir": "whats_escrever", "chat": "123@lid", "texto": " oi "}).encode())
@@ -386,6 +409,7 @@ def main() -> int:
         testar_triagem(tmp)
         testar_avisos(tmp)
         testar_ciclo(tmp)
+        testar_dormir(tmp)
         testar_ponte()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

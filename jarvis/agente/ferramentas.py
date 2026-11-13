@@ -45,7 +45,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                    pedir_desbloqueio: Callable[[], str] | None = None,
                    cor_do_cursor: Callable[[], str] | None = None,
                    ajudante: Callable[[bool], None] | None = None,
-                   palco: Callable[[dict], str] | None = None):
+                   palco: Callable[[dict], str] | None = None,
+                   dormir: Callable[[], str] | None = None):
     """`falas_do_pedido()` devolve o que o Léo falou desde que a tarefa começou.
     `chamar_o_opus(motivo)`: passa o pedido do modelo rápido para o forte."""
 
@@ -73,6 +74,18 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
             return _texto(chamar_o_opus(str(args.get("motivo") or "")))
 
         ferramentas.append(_opus)
+
+    if dormir is not None:
+        @tool("dormir",
+              "Você volta a DORMIR (para de ouvir; a barra fecha) assim que terminar de falar. Use "
+              "quando ele disser, de QUALQUER jeito, que é pra você dormir, descansar, que acabou ou "
+              "que era só isso ('tá, beleza, pode dormir então', 'valeu, era isso', 'dorme aí', "
+              "'pode ir', 'por hoje é só'): entenda a intenção, não espere frase exata. A resposta "
+              "falada fica curtíssima ('Tá.', 'Até mais.') ou vazia.", {})
+        async def _dormir(args):
+            return _texto(dormir())
+
+        ferramentas.append(_dormir)
 
     if bloquear_pc is not None:
         @tool("bloquear_pc",

@@ -1177,6 +1177,11 @@ class Ciclo:
             # como texto normal na janela.
             self._fim_da_escrita()
             self.atualizar_aviso()
+            if getattr(self.agente, "dormir_ao_terminar", False):
+                # 13/11: ela entendeu que era pra dormir (ferramenta dormir), já falou: dorme.
+                self.agente.dormir_ao_terminar = False
+                self.registrador.registrar_estado("pediu_para_dormir", texto="(entendido pelo Claude)")
+                self.dormir("você pediu")
         elif s.tipo == "code":
             # Entrou/saiu do modo code: a janela e o app mostram o projeto (no "cerebro").
             self.registrador.registrar_estado("modo_code_ativo", projeto=s.texto)
