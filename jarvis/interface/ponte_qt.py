@@ -320,6 +320,11 @@ class PonteQt(QObject):
         """O ❚❚ da barra do Modo Ajudante: pausa ou continua, sem cancelar."""
         return self._pedir({"pedir": "pausar"})
 
+    @Slot(result=bool)
+    def sairAjudante(self) -> bool:
+        """O ✕ da barra do Modo Ajudante: avisa o cérebro (volta o esforço dele)."""
+        return self._pedir({"pedir": "sair_ajudante"})
+
     @Slot(result=list)
     def colar(self) -> list:
         """O Ctrl+V da barra de escrever. Imagem na área de transferência (um

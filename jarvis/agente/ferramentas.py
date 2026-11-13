@@ -241,6 +241,8 @@ def _ferramentas_da_tela(cor_do_cursor) -> list:
         if not isinstance(acoes, list) or not acoes:
             return _texto("Faltou a lista de ações.", True)
         try:
+            if cor_do_cursor:      # 13/11: sem olhar antes, a cor ficava a de quando subiu (azul)
+                await asyncio.to_thread(ajudante.cor, cor_do_cursor())
             feito = await asyncio.to_thread(ajudante.fazer, acoes, estado["escala"])
             await asyncio.sleep(0.4)
             return _foto("Feito:\n" + "\n".join(feito) + "\nA tela agora:")

@@ -214,8 +214,8 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtGui import QRegion, QWindow
     barra_aj = janela.findChild(QWindow, "barraAjudante")
     if barra_aj is not None:
-        bw, bh = barra_aj.width(), barra_aj.height()
-        barra_aj.setMask(QRegion(QRect(bw // 2 - 440, bh - 50 - 46, 880, 92)))
+        bw, bh, k = barra_aj.width(), barra_aj.height(), float(barra_aj.property("escala") or 1)
+        barra_aj.setMask(QRegion(QRect(round(bw / 2 - 440 * k), round(bh - 96 * k), round(880 * k), round(92 * k))))
     olho.mudou.connect(lambda na_frente: janela.setProperty("jogoNaFrente", na_frente))
     olho.definirJanela(int(janela.winId()))
 

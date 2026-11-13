@@ -62,19 +62,33 @@ def _tema_do_cursor() -> str:
     return "Bibata-Modern-Classic"
 
 
-def _ler_xcursor(caminho: Path) -> tuple[QImage, int, int] | None:
-    """A maior imagem de um arquivo Xcursor, com a ponta (hotspot)."""
+def tamanho_do_cursor() -> int:
+    """O tamanho do cursor do Léo (13/11: o dela tava quase o dobro do dele)."""
+    try:
+        import subprocess
+        r = subprocess.run(["gsettings", "get", "org.cinnamon.desktop.interface", "cursor-size"],
+                           capture_output=True, text=True, timeout=3)
+        return max(16, int(r.stdout.split()[-1]))
+    except Exception:
+        try:
+            return max(16, int(os.environ.get("XCURSOR_SIZE", "24")))
+        except ValueError:
+            return 24
+
+
+def _ler_xcursor(caminho: Path, alvo: int) -> tuple[QImage, int, int] | None:
+    """A imagem de um arquivo Xcursor no tamanho do cursor do sistema (`alvo`), com a ponta."""
     try:
         b = caminho.read_bytes()
         n = struct.unpack_from("<I", b, 12)[0]
         melhor = None
         for i in range(n):
-            tipo, _sub, pos = struct.unpack_from("<III", b, 16 + i * 12)
+            tipo, tam, pos = struct.unpack_from("<III", b, 16 + i * 12)
             if tipo == 0xfffd0002:
                 _hl, _t, _s, _v, w, h, xh, yh, _d = struct.unpack_from("<IIIIIIIII", b, pos)
-                if not melhor or w > melhor[1]:
-                    melhor = (pos, w, h, xh, yh)
-        pos, w, h, xh, yh = melhor
+                if not melhor or abs(tam - alvo) < melhor[0]:
+                    melhor = (abs(tam - alvo), pos, w, h, xh, yh)
+        _dif, pos, w, h, xh, yh = melhor
         img = QImage(b[pos + 36: pos + 36 + w * h * 4], w, h, QImage.Format_ARGB32).copy()
         return img, xh, yh
     except Exception:
@@ -95,14 +109,19 @@ def _seta_padrao() -> tuple[QImage, int, int]:
 def seta_colorida(cor: str) -> tuple[QPixmap, float, float]:
     """A setinha na cor da persona: o preto vira degradê, o branco (borda) fica."""
     tema = _tema_do_cursor()
+    alvo = tamanho_do_cursor()
     achado = None
     for base in (Path.home() / ".icons", Path.home() / ".local/share/icons", Path("/usr/share/icons")):
         arq = base / tema / "cursors" / "left_ptr"
         if arq.exists():
-            achado = _ler_xcursor(arq.resolve())
+            achado = _ler_xcursor(arq.resolve(), alvo)
             if achado:
                 break
-    img, xh, yh = achado or _seta_padrao()
+    if not achado:
+        img, xh, yh = _seta_padrao()     # 96 px: encolhe pro tamanho do sistema
+        k = alvo / 96
+        achado = (img.scaled(alvo, alvo, Qt.IgnoreAspectRatio, Qt.SmoothTransformation), round(xh * k), round(yh * k))
+    img, xh, yh = achado
     img = img.convertToFormat(QImage.Format_ARGB32)
     c = QColor(cor)
     topo = [c.redF() + (1 - c.redF()) * 0.7, c.greenF() + (1 - c.greenF()) * 0.7, c.blueF() + (1 - c.blueF()) * 0.7]
@@ -310,12 +329,12 @@ class Tela(QWidget):
         if resta > 0:
             d = (0.33 - resta) * 30
             aperto = 1 - 0.14 * math.sin(math.pi * min(1, max(0, d / 10)))
-        k = 0.44 * aperto
+        k = aperto                       # a seta já vem no tamanho do cursor dele
         p.translate(self.pos)
         p.scale(k, k)
         p.translate(-self.hx, -self.hy)
         # brilho e sombra: a mesma seta, maior e transparente, por baixo
-        for dx, dy, cor, alfa, cresce in ((0, 6, QColor(0, 0, 0), 0.30, 1.06), (0, 0, c, 0.35, 1.12)):
+        for dx, dy, cor, alfa, cresce in ((0, self.seta.height() / 16, QColor(0, 0, 0), 0.30, 1.06), (0, 0, c, 0.35, 1.12)):
             p.save(); p.setOpacity(alfa)
             p.translate(self.seta.width() / 2 + dx, self.seta.height() / 2 + dy); p.scale(cresce, cresce)
             p.translate(-self.seta.width() / 2, -self.seta.height() / 2)

@@ -1421,7 +1421,7 @@ Window {
         nivelMic: interno.nivel
         corPersona: tema.persona
         nomePersona: janela.persona === "friday" ? "FRIDAY" : "JARVIS"
-        onFechar: janela.sairDoAjudante()
+        onFechar: { janela.sairDoAjudante(); if (typeof ponte !== "undefined") ponte.sairAjudante() }
     }
     Connections {
         target: typeof ponte !== "undefined" ? ponte : null

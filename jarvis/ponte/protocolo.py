@@ -142,6 +142,7 @@ CLIENTES -> ASSISTENTE
              (um, dois ou os três)
          {"pedir":"parar"}                -> interrompe a tarefa (o botão Parar)
          {"pedir":"pausar"}               -> pausa/continua sem cancelar (o ❚❚ do Modo Ajudante)
+         {"pedir":"sair_ajudante"}        -> o ✕ da barra: sai do Modo Ajudante
          {"pedir":"renomear", "id":"...", "titulo":"..."} -> "conversas"
          {"pedir":"apagar", "id":"..."}   -> manda para a lixeira; "conversas"
          {"pedir":"fixar", "id":"...", "fixar":bool} -> no topo da lista; "conversas"
@@ -209,7 +210,7 @@ PUBLICOS = frozenset({"sessao", "estado", "nivel", "fala_trecho", "fala_nivel", 
                       "alteracoes", "desfeito", "terminal", "plano", "contexto"})
 ESTADOS = ("dormindo", "ouvindo", "escutando", "pensando", "falando")
 PEDIDOS = frozenset({"ola", "falar", "memoria", "ouvir",
-                     "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar",
+                     "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante",
                      "renomear", "apagar", "som", "ajustes", "fixar",
                      "memorias", "ler_memoria", "salvar_memoria", "conexao",
                      "projetos", "code", "mudancas", "git", "novo_projeto",
@@ -260,7 +261,7 @@ def ler_pedido(linha: bytes) -> tuple[str, dict[str, Any]]:
             raise ErroDeProtocolo(f"texto com mais de {MAX_TEXTO} caracteres")
         return tipo, {"texto": texto, "anexos": _anexos(objeto), "mudo": _mudo(objeto)}
 
-    if tipo in ("memoria", "conversas", "nova", "parar", "pausar", "memorias", "projetos", "estatisticas", "agendados", "feitos"):
+    if tipo in ("memoria", "conversas", "nova", "parar", "pausar", "sair_ajudante", "memorias", "projetos", "estatisticas", "agendados", "feitos"):
         return tipo, {}
 
     # O modo code (10/11/2026): entrar num projeto ("" = sair), ver as mudanças

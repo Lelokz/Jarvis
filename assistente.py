@@ -1599,6 +1599,13 @@ class Ciclo:
                 ("Faz o push agora (o Léo apertou o botão Push: já está aprovado). Conta em uma frase.")
             self._responder(texto, origem="texto")
             return
+        if pedido.tipo == "sair_ajudante":
+            # O ✕ da barra: a janela já voltou sozinha; o cérebro sai do esforço baixo.
+            from jarvis import ajudante as _aj
+            self.agente.no_ajudante = False
+            if _aj.PAUSA.is_set():
+                self._pausar(False)
+            return
         if pedido.tipo == "pausar":
             # O ❚❚ da barra do Modo Ajudante: alterna pausado/seguindo.
             from jarvis import ajudante as _aj
@@ -1825,6 +1832,7 @@ def _montar(cfg: config.Config):
     w = cfg.whatsapp
     whatsapp = WhatsApp(w.banco, w.api, w.avisar_grupos) if w.ativo else None
     agente = Agente(cfg.agente, cfg.persona.nome, whatsapp=whatsapp, persona_cfg=cfg.persona)
+    agente.cor_friday = cfg.friday.cor if cfg.friday is not None else None
 
     # O Claude Code sobe AQUI, e não no primeiro pedido: o "pronto" tem que
     # ser verdade. A mensagem antes é de propósito (terminal parado sem

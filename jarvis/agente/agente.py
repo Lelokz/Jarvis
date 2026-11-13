@@ -308,6 +308,8 @@ class Agente:
         # Quem foi chamada por último: "jarvis" ou "friday" (o ciclo troca no
         # "hey Friday" e a janela/app no seletor). Vai no cabeçalho do pedido.
         self.persona = "jarvis"
+        self.cor_friday: str | None = None   # a cor do cursor dela (o assistente preenche)
+        self.no_ajudante = False             # o Modo Ajudante ligado (esforço baixo enquanto isso)
         self.whatsapp = whatsapp
         self.casa = Path(cfg.casa).expanduser()
         self.binario = shutil.which(str(Path(cfg.binario).expanduser())) or cfg.binario
@@ -412,11 +414,11 @@ class Agente:
             bloquear_pc=self._bloquear_pc,
             pedir_desbloqueio=self._pedir_desbloqueio,
             cor_do_cursor=self._cor_do_cursor,
-            ajudante=lambda ligar: self.saidas.put(Saida("ajudante", "ligar" if ligar else "desligar")),
+            ajudante=self._ajudante,
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()
-        self._esforco_atual = self.cerebro["esforco"]
+        self._esforco_atual = self._esforco_desejado()
         self._local_atual = self.cerebro["modelo"] == "local"
         return ClaudeAgentOptions(
             cli_path=self.binario,
@@ -449,10 +451,23 @@ class Agente:
             max_buffer_size=64 * 1024 * 1024,
         )
 
+    def _ajudante(self, ligar: bool) -> None:
+        """A ferramenta modo_ajudante: troca a janela pela barrinha (ou volta)."""
+        self.no_ajudante = bool(ligar)
+        self.saidas.put(Saida("ajudante", "ligar" if ligar else "desligar"))
+
+    def _esforco_desejado(self) -> str:
+        """13/11: no teste real, em esforço máximo ela levava ~10 s pensando a cada
+        passo do cursor. Clicar e digitar não precisam de raciocínio fundo: no Modo
+        Ajudante é "low"; ao sair volta pro que o Léo escolheu (reabre a mesma conversa)."""
+        return "low" if self.no_ajudante else self.cerebro["esforco"]
+
     def _cor_do_cursor(self) -> str:
         """O cursor do Modo Ajudante na cor de quem está falando (Friday rosa, Jarvis azul)."""
-        if self.persona == "friday" and getattr(self.cfg, "friday", None):
-            return self.cfg.friday.cor
+        # 13/11: lia self.cfg.friday, mas o agente recebe só cfg.agente (sem a Friday),
+        # e o cursor ficava sempre azul. A cor vem do assistente (cor_friday).
+        if self.persona == "friday" and self.cor_friday:
+            return self.cor_friday
         return "#4da3ff"
 
     def _env_local(self) -> dict[str, str]:
@@ -759,7 +774,7 @@ class Agente:
                     # Anthropic), então conversa nova (as duas não se misturam).
                     await self._desconectar()
                     await self._conectar()
-                elif self._esforco_atual != self.cerebro["esforco"]:
+                elif self._esforco_atual != self._esforco_desejado():
                     # O esforço mudou na janela: reabre a MESMA conversa com ele.
                     await self._desconectar()
                     await self._conectar(self.sessao)
