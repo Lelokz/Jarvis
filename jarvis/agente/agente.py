@@ -653,6 +653,11 @@ class Agente:
             modo += (", MODO AJUDANTE LIGADO: o que for no PC (abrir programa, site, música, pasta) "
                      "é com tela_olhar/tela_fazer e o TEU cursor, clicando como uma pessoa; nada de "
                      "comando pra abrir coisa")
+        # As rotinas (13/11/2026): se a fala bate com o nome de uma, o cabeçalho aponta o arquivo.
+        from jarvis import memorias
+        rotina = memorias.rotina_chamada(texto)
+        if rotina:
+            modo += f", PARECE A ROTINA \"{rotina[0]}\" ({rotina[1]})"
         cabecalho = f"[{origem}, {relogio.data_curta(agora.date())}, {agora:%H:%M}{quem}{persona}{jogando}{modo}]"
         mensagem = "\n".join(p for p in (cabecalho, contexto, texto) if p)
         self._rodar(self._enviar(mensagem))
