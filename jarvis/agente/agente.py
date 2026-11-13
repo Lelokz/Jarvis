@@ -315,6 +315,7 @@ class Agente:
         self.persona = "jarvis"
         self.cor_friday: str | None = None   # a cor do cursor dela (o assistente preenche)
         self.no_ajudante = False             # o Modo Ajudante ligado (esforço baixo enquanto isso)
+        self.nota_ajudante = ""              # aviso de uma vez só no próximo pedido (o ✕ da barra)
         self.whatsapp = whatsapp
         self.casa = Path(cfg.casa).expanduser()
         self.binario = shutil.which(str(Path(cfg.binario).expanduser())) or cfg.binario
@@ -645,6 +646,9 @@ class Agente:
         modo = "" if modo == personas.NORMAL else f", MODO {modo}"
         # 13/11: no 2º teste ela abriu o YouTube por comando, sem cursor. Ligado, cada
         # pedido lembra: tudo pela tela, como uma pessoa.
+        if self.nota_ajudante:
+            modo += ", " + self.nota_ajudante
+            self.nota_ajudante = ""
         if self.no_ajudante:
             modo += (", MODO AJUDANTE LIGADO: o que for no PC (abrir programa, site, música, pasta) "
                      "é com tela_olhar/tela_fazer e o TEU cursor, clicando como uma pessoa; nada de "
@@ -1154,13 +1158,14 @@ class Agente:
 
     async def _trava_da_voz(self, entrada, _id, _ctx) -> dict:
         """Barra o que só o Léo pode pedir quando a voz não é a dele."""
-        # Pausado no Modo Ajudante: espera aqui antes da próxima ferramenta (até 170 s,
-        # dentro do teto de 180 s do gancho), sem cancelar a tarefa.
+        # Pausada no Modo Ajudante (13/11): a tela é proibida até o "continua". Antes a
+        # ferramenta ficava esperando aqui e a tarefa travava: o Léo falava e ninguém ouvia.
         from jarvis import ajudante as _aj
-        espera = 0.0
-        while _aj.PAUSA.is_set() and espera < 170:
-            await asyncio.sleep(0.2)
-            espera += 0.2
+        if _aj.PAUSA.is_set() and str(entrada.get("tool_name") or "").endswith("tela_fazer"):
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "Você está PAUSADA pelo Léo. Não mexa na tela: escute e "
+                                            "responda o que ele disser, e só siga quando ele disser 'continua'."}}
         comando = str((entrada.get("tool_input") or {}).get("command") or "")
         terminal = entrada.get("tool_name") in travas.TERMINAIS
         if terminal and re.search(r"(localhost|127\.0\.0\.1):8080/api/send", comando):

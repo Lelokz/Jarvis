@@ -83,7 +83,7 @@ Window {
     property string corPersona: ""
     // O Modo Ajudante (12/11/2026): a janela grande sai da frente e vira a barrinha embaixo.
     property bool modoAjudante: false
-    function sairDoAjudante() { modoAjudante = false; janela.showMaximized(); janela.raise(); janela.requestActivate() }
+    function sairDoAjudante() { modoAjudante = false; barraAjudante.visible = false; janela.showMaximized(); janela.raise(); janela.requestActivate() }
     property string textoPensando: "Pensando…"
     property real usoCinco: -1
     property real voltaCinco: 0
@@ -1416,7 +1416,7 @@ Window {
     BarraAjudante {
         id: barraAjudante
         objectName: "barraAjudante"
-        visible: janela.modoAjudante
+        visible: false
         estado: interno.estado
         nivelMic: interno.nivel
         corPersona: tema.persona
@@ -1427,7 +1427,9 @@ Window {
         target: typeof ponte !== "undefined" ? ponte : null
         ignoreUnknownSignals: true
         function onAjudanteMudou(ligado) {
-            if (ligado) { janela.modoAjudante = true; janela.showMinimized() }
+            // 13/11: visible direto, não só pela ligação (que o gerenciador de janelas
+            // pode quebrar quando a janela fecha e abre de novo).
+            if (ligado) { janela.modoAjudante = true; barraAjudante.visible = true; barraAjudante.raise(); janela.hide() }
             else janela.sairDoAjudante()
         }
     }

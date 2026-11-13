@@ -719,8 +719,20 @@ class Ciclo:
             if self._corpo is None:
                 self.portao.fechar_portao()
             self._locutor = tts.Locutor(self.voz, no_pc=self._corpo is None,
-                                        dispositivo=self.dispositivo_saida)
+                                        dispositivo=self.dispositivo_saida,
+                                        ao_trecho=self._trecho_do_locutor,
+                                        ao_nivel=lambda v: self.emissor.quer("fala_nivel")
+                                        and self.emissor.emitir("fala_nivel", v=round(v, 3)))
         self._locutor.dizer(s.texto, (bloco, s.ate))
+
+    def _trecho_do_locutor(self, texto: str, dur: float, atraso: float) -> None:
+        """A legenda da barra (13/11): a frase sai quando o som DELA começa, não quando
+        o pedaço entra na fila da placa (atraso = o que ainda toca antes)."""
+        emitir = lambda: self.emissor.emitir("fala_trecho", texto=texto, dur=round(dur, 3))
+        if atraso > 0.05:
+            threading.Timer(atraso, emitir).start()
+        else:
+            emitir()
 
     def atender_locutor(self) -> None:
         """Os avisos do locutor. Chamado a cada volta do laço (e enquanto
@@ -964,12 +976,27 @@ class Ciclo:
         # 3. Com o Claude trabalhando: "para" interrompe; o resto entra na
         #    tarefa (medido: ele incorpora a fala nova).
         from jarvis import ajudante as _aj
-        if self.agente.ocupado and e_pedido(texto, COMANDOS_DE_PAUSAR):
+        if not _aj.PAUSA.is_set() and e_pedido(texto, COMANDOS_DE_PAUSAR) \
+                and (self.agente.ocupado or self.agente.no_ajudante):
+            # 13/11: pausar = parar o cursor E soltar a tarefa, pra ele poder explicar.
             self._pausar(True)
+            if self._locutor is not None:
+                self._locutor.cancelar()
+            if self.agente.ocupado:
+                self.agente.interromper()
+            self._falar("Pausei. Pode falar.")
+            self._renovar("janela reiniciada")
             return
-        if _aj.PAUSA.is_set() and e_pedido(texto, COMANDOS_DE_CONTINUAR):
-            self._pausar(False)
-            return
+        pausada = _aj.PAUSA.is_set()
+        if pausada:
+            if e_pedido(texto, COMANDOS_DE_CONTINUAR):
+                self._pausar(False)
+                nota = ("[O Léo disse 'continua': siga a tarefa que foi pausada de onde parou, "
+                        "levando em conta o que ele explicou. Olhe a tela antes.]")
+            else:
+                nota = ("[Você está PAUSADA pelo Léo no meio da tarefa (a tela está proibida). Ele está "
+                        "explicando: responda em voz e espere ele dizer 'continua' pra seguir.]")
+            self._contexto = "\n".join(p for p in (self._contexto, nota) if p)
         if self.agente.ocupado:
             if e_pedido_de_parar(texto):
                 self.registrador.registrar_estado("interrompeu", texto=texto)
@@ -982,7 +1009,8 @@ class Ciclo:
             return
 
         # 4. Reflexo: pausa, volta, volume. 0 s, sem o Claude.
-        r = reflexo(texto, self.cfg.midia.limite_confirmacao, self.cfg.midia.passo_volume)
+        # Pausada/continuando no Modo Ajudante: é com ela ("continua" não é a música).
+        r = None if pausada else reflexo(texto, self.cfg.midia.limite_confirmacao, self.cfg.midia.passo_volume)
         if r is not None:
             # OBS: o modo gravação muda ANTES da confirmação ("Gravando." não pode
             # sair na gravação; "Gravação parada." já pode ser falado).
@@ -1603,6 +1631,9 @@ class Ciclo:
             # O ✕ da barra: a janela já voltou sozinha; o cérebro sai do esforço baixo.
             from jarvis import ajudante as _aj
             self.agente.no_ajudante = False
+            # 13/11: sem isso ela achava que ainda estava no modo e não religava a barra.
+            self.agente.nota_ajudante = ("o Léo FECHOU o Modo Ajudante pelo ✕ da barra: está DESLIGADO "
+                                         "(se ele pedir de novo, ligue com modo_ajudante)")
             if _aj.PAUSA.is_set():
                 self._pausar(False)
             return

@@ -328,11 +328,16 @@ class Locutor:
     _FIM = object()
     _SEM_MARCA = object()  # trecho do meio de um pedaço
 
-    def __init__(self, voz: Voz, *, no_pc: bool, dispositivo: int | None = None) -> None:
+    def __init__(self, voz: Voz, *, no_pc: bool, dispositivo: int | None = None,
+                 ao_trecho=None, ao_nivel=None) -> None:
         import queue
         import threading
 
         self.voz = voz
+        # 13/11: a barra do Modo Ajudante (a legenda e as barrinhas da voz). Antes só o
+        # falar() avisava, e as respostas dela, que saem por aqui, ficavam sem legenda.
+        self.ao_trecho = ao_trecho
+        self.ao_nivel = ao_nivel
         self.dispositivo = dispositivo
         self.fechado = False
         self.primeiro_som: float | None = None  # time.monotonic() do 1º som
@@ -444,12 +449,26 @@ class Locutor:
                     pcm = (np.frombuffer(pcm, dtype=np.int16) * volume).astype(np.int16).tobytes()
                 segundos = len(pcm) / 2 / trecho.canais / taxa
                 self.duracao_s += segundos
+                # A legenda começa quando ESTE pedaço começa a soar (o write adianta
+                # o que cabe no buffer da placa; o que já está na fila toca antes).
+                atraso = max(0.0, fim_do_som - time.monotonic())
                 fim_do_som = max(time.monotonic(), fim_do_som) + segundos
+                if self.ao_trecho is not None:
+                    try:
+                        self.ao_trecho(trecho.texto, segundos, atraso)
+                    except Exception:
+                        pass
                 # Em fatias de 0,1 s: cancelar para no meio da frase.
                 passo = int(taxa * 0.1) * 2 * trecho.canais
                 for i in range(0, len(pcm), passo):
                     if self._parar.is_set():
                         break
+                    if self.ao_nivel is not None:
+                        f = np.frombuffer(pcm[i:i + passo], dtype=np.int16).astype(np.float32) / 32768
+                        try:
+                            self.ao_nivel(float(min(1.0, np.sqrt(np.mean(f ** 2)) * 4)) if len(f) else 0.0)
+                        except Exception:
+                            pass
                     stream.write(pcm[i:i + passo])
             if stream is not None and not self._parar.is_set():
                 # O write volta antes de a placa terminar: espera o fim, para

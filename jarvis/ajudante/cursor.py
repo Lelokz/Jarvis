@@ -35,7 +35,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -253,11 +253,19 @@ class Tela(QWidget):
         self.relogio = QTimer(self)
         self.relogio.setInterval(16)
         self.relogio.timeout.connect(self._passo)
+        self.sujo = QRect()              # o que foi desenhado no quadro anterior (pra apagar)
 
     def cor(self, hexa: str) -> None:
         self.hexa = hexa
         self.seta, self.hx, self.hy = seta_colorida(hexa)
         self.brilho = QColor(hexa)
+        # a sombra e o brilho da seta prontos (antes eram refeitos a cada quadro)
+        self.sombras = []
+        for cor_s in (QColor(0, 0, 0), QColor(hexa)):
+            sombra = QPixmap(self.seta.size()); sombra.fill(Qt.transparent)
+            q = QPainter(sombra); q.drawPixmap(0, 0, self.seta); q.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            q.fillRect(sombra.rect(), cor_s); q.end()
+            self.sombras.append(sombra)
         self.update()
 
     def ir(self, x: float, y: float, evento: threading.Event) -> None:
@@ -300,10 +308,27 @@ class Tela(QWidget):
         self.ondas = [o for o in self.ondas if agora - o[0] < 1.4]
         if self.ondas or agora < self.aperto_ate:
             self.parado_desde = agora
-        self.update()
+        # 13/11 (as travadinhas no PC dele): a janela é a tela inteira, e redesenhar tudo
+        # 60x por segundo pesava. Agora só o cantinho do cursor e das ondas, e nada parada.
+        mexendo = agora - self.parado_desde < 0.1
+        if mexendo:
+            agora_r = self._area()
+            self.update(agora_r.united(self.sujo))
+            self.sujo = agora_r
+            self.relogio.setInterval(16)
+        else:
+            self.relogio.setInterval(250)
         # Parada há 20 s: some (e o relógio para; nada gasta à toa).
         if agora - self.parado_desde > 20:
             self.esconder()
+
+    def _area(self) -> QRect:
+        """Onde há desenho agora: a seta (com folga pro brilho) e as ondas."""
+        m = max(self.seta.width(), self.seta.height()) * 2
+        r = QRectF(self.pos.x() - m, self.pos.y() - m, 2 * m, 2 * m)
+        for _t0, ponto in self.ondas:
+            r = r.united(QRectF(ponto.x() - 72, ponto.y() - 72, 144, 144))
+        return r.toAlignedRect()
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -338,10 +363,7 @@ class Tela(QWidget):
             p.save(); p.setOpacity(alfa)
             p.translate(self.seta.width() / 2 + dx, self.seta.height() / 2 + dy); p.scale(cresce, cresce)
             p.translate(-self.seta.width() / 2, -self.seta.height() / 2)
-            sombra = QPixmap(self.seta.size()); sombra.fill(Qt.transparent)
-            q = QPainter(sombra); q.drawPixmap(0, 0, self.seta); q.setCompositionMode(QPainter.CompositionMode_SourceIn)
-            q.fillRect(sombra.rect(), cor); q.end()
-            p.drawPixmap(0, 0, sombra); p.restore()
+            p.drawPixmap(0, 0, self.sombras[0 if cor == QColor(0, 0, 0) else 1]); p.restore()
         p.drawPixmap(0, 0, self.seta)
         p.end()
 

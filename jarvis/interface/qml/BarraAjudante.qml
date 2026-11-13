@@ -54,23 +54,37 @@ Window {
         target: typeof ponte !== "undefined" ? ponte : null
         ignoreUnknownSignals: true
         function onFalaTrecho(texto, dur) {
+            // pedaço sem texto = continuação da mesma frase: a legenda anda mais devagar
             if (texto) barra.frase = { texto: texto, dur: Math.max(0.3, dur), t0: Date.now() / 1000 }
+            else if (barra.frase) barra.frase = { texto: barra.frase.texto, dur: barra.frase.dur + dur, t0: barra.frase.t0 }
             barra.ultimaFala = Date.now() / 1000
         }
         function onFalaNivel(v) { barra.nivelFala = v }
         function onPausaMudou(p) { barra.pausado = p }
         // A fala do Léo NÃO vira legenda (pedido dele, 12/11): a barra verde já mostra que está ouvindo.
         function onVoceDisse(texto, origem) { barra.frase = null; barra.legenda = "" }
+        // 13/11: "ouvindo" NÃO apaga mais nada (o microfone fica aberto enquanto ela
+        // trabalha, e isso sumia com o "Pensando…" em 1 s). Só a fala dele limpa.
         function onEstadoMudou(e) {
-            if (e === "pensando") { barra.frase = null; barra.legenda = "Pensando…"; barra.rotulo = barra.nomePersona }
-            else if ((e === "escutando" || e === "ouvindo") && !barra.frase) barra.legenda = ""
+            if (e === "pensando") { barra.frase = null; barra.legenda = "Pensando…" }
         }
     }
 
     // A legenda da frase que está tocando: as letras aparecem no tempo do áudio dela.
+    // O rótulo pequeno em cima da legenda: o que ela está fazendo agora.
+    function rotuloAgora() {
+        if (pausado && modo !== "falando") return "PAUSADO"
+        if (modo === "falando") return nomePersona
+        if (modo === "pensando") return nomePersona + " · PENSANDO"
+        if (modo === "ouvindo") return "TE OUVINDO"
+        return nomePersona
+    }
     function legendaDaFala() {
-        if (pausado) return "Pausado. Fala “continua” quando quiser."
-        if (!frase) return legenda
+        if (pausado && modo !== "falando") return "Pausado. Pode falar; diz “continua” pra eu seguir."
+        if (!frase) return legenda !== "" ? legenda : (modo === "ouvindo" ? "Ouvindo…" : "")
+        // a última frase dela fica uns 6 s depois de acabar
+        if (modo !== "falando" && Date.now() / 1000 > frase.t0 + frase.dur + 6)
+            return modo === "ouvindo" ? "Ouvindo…" : ""
         var k = Math.min(1, (Date.now() / 1000 - frase.t0) / (frase.dur * 0.94))
         var n = Math.max(1, Math.round(frase.texto.length * k))
         // não corta palavra no meio: anda até o fim da palavra que está sendo dita
@@ -156,7 +170,7 @@ Window {
             // a legenda
             var texto = barra.legendaDaFala()
             if (k > 0.8 && texto) {
-                var rot = barra.pausado ? "PAUSADO" : barra.frase ? barra.nomePersona : barra.rotulo
+                var rot = barra.rotuloAgora()
                 g.font = "500 24px 'Inter Variable'"
                 var tw = Math.min(W - 80, Math.max(g.measureText(texto).width, 160)), lx = cx - tw / 2 - 22, ly = base - 104
                 g.fillStyle = "rgba(9,12,18,0.88)"; g.beginPath(); g.roundedRect(lx, ly, tw + 44, 52, 16, 16); g.fill()
