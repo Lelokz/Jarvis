@@ -28,6 +28,8 @@ Item {
     signal pedirAbrir(string id)
     signal pedirSalvar(string id, string texto, string versao)
     signal avisar(string texto)
+    // As rotinas (13/11/2026): o ▶ manda ela rodar, como se ele tivesse pedido.
+    signal rodar(string titulo)
 
     function voltarParaLista() {
         aberta = ""; conflito = false; salvando = false;
@@ -58,6 +60,7 @@ Item {
         case "recados":  return "Recados marcados da NOVA";
         case "grupo":    return "Grupo de WhatsApp";
         case "pessoa":   return "Pessoa";
+        case "rotina":   return "Rotina: fala o nome ou toca em Rodar";
         default:         return "";
         }
     }
@@ -67,6 +70,7 @@ Item {
         case "recados":  return "⏰";
         case "grupo":    return "👥";
         case "pessoa":   return "👤";
+        case "rotina":   return "↻";
         default:         return "•";
         }
     }
@@ -134,7 +138,7 @@ Item {
                         }
                     }
                     Column {
-                        anchors { left: bola.right; leftMargin: 14; right: data.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                        anchors { left: bola.right; leftMargin: 14; right: rodarLinha.visible ? rodarLinha.left : data.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                         spacing: 3
                         Text {
                             width: parent.width
@@ -168,6 +172,21 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: { raiz.titulo = modelData.titulo; raiz.pedirAbrir(modelData.id) }
+                    }
+                    Rectangle {
+                        id: rodarLinha
+                        visible: modelData.tipo === "rotina"
+                        anchors { right: data.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                        width: rodarLinhaTxt.implicitWidth + 28; height: 34; radius: 10
+                        color: rodarLinhaArea.containsMouse ? Qt.lighter(raiz.tema.persona, 1.12) : raiz.tema.persona
+                        Text { id: rodarLinhaTxt; anchors.centerIn: parent; text: "▶  Rodar"; color: "#06101d"; font.family: raiz.tema.familia; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        MouseArea {
+                            id: rodarLinhaArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: raiz.rodar(modelData.titulo)
+                        }
                     }
                 }
             }
@@ -216,6 +235,18 @@ Item {
             Row {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 8
+                Rectangle {
+                    visible: raiz.aberta.indexOf("rotina:") === 0
+                    width: rodarAbertaTxt.implicitWidth + 28; height: 34; radius: 10
+                    opacity: raiz.mudou ? 0.4 : 1.0
+                    color: rodarAberta.containsMouse ? raiz.tema.superficie2 : "transparent"
+                    border.width: 1; border.color: raiz.tema.persona
+                    Text { id: rodarAbertaTxt; anchors.centerIn: parent; text: "▶  Rodar"; color: raiz.tema.persona; font.family: raiz.tema.familia; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    MouseArea {
+                        id: rodarAberta; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: raiz.mudou ? raiz.avisar("Salva antes de rodar") : raiz.rodar(raiz.titulo)
+                    }
+                }
                 Rectangle {
                     visible: raiz.mudou && !raiz.conflito
                     width: desfazerTxt.implicitWidth + 28; height: 34; radius: 10

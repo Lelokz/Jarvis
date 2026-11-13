@@ -1178,6 +1178,12 @@ Window {
                     janela.avisar("Sem conexão com a NOVA: não deu pra salvar")
             }
             onAvisar: function (t) { janela.avisar(t) }
+            onRodar: function (titulo) {
+                if (typeof ponte !== "undefined" && ponte.enviarTexto("[Botão Rodar] roda a rotina " + titulo))
+                    janela.avisar("Rodando a rotina " + titulo)
+                else
+                    janela.avisar("Sem conexão com a NOVA: não deu pra rodar")
+            }
         }
 
         // -- avisos rápidos ----------------------------------------------------------
