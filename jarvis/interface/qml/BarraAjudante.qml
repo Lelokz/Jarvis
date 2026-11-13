@@ -13,14 +13,19 @@ Window {
     // 13/11: no teste real ela tava grande demais; tudo é desenhado no tamanho
     // antigo e encolhido por esta escala (0,62 = uns 510 de largura na tela).
     readonly property real escala: 0.62
-    width: Math.round(980 * escala); height: Math.round(230 * escala)
+    // 270 de altura com a pílula a 90 do pé: sobra lugar pro brilho em volta (antes cortava)
+    // e pra legenda em cima. A janela desce 40 por cima da barra de tarefas, só com o brilho.
+    width: Math.round(980 * escala); height: Math.round(270 * escala)
     // Janela de verdade, não "filha" da janela grande: senão o Cinnamon some com
     // ela junto quando a NOVA minimiza (foi o que aconteceu no teste de 12/11).
     transientParent: null
     x: Screen.virtualX + (Screen.width - width) / 2
-    y: Screen.virtualY + Screen.desktopAvailableHeight - height + 6
+    y: Screen.virtualY + Screen.desktopAvailableHeight - height + Math.round(46 * escala)
     color: "transparent"
+    // 13/11: a máscara de clique do X11 cortava o DESENHO também (sumiam a legenda e o
+    // brilho). Agora a barra inteira deixa o clique passar e os botões têm janelinha própria.
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus
+           | Qt.WindowTransparentForInput
     title: "NOVA · Modo Ajudante"
 
     property string estado: "dormindo"       // o da NOVA
@@ -103,7 +108,7 @@ Window {
             var modo = barra.pausado ? "parado" : barra.modo
             var rms = modo === "falando" ? barra.nivelFala : modo === "ouvindo" ? barra.nivelMic : 0
             rmsS += (rms - rmsS) * (rms > rmsS ? 0.6 : 0.18)
-            var cx = W / 2, base = H - 50
+            var cx = W / 2, base = H - 90
             var k = barra.abrindo
             var w = 72 + (820 - 72) * mola((k - 0.25) / 0.75), h = 72 * Math.min(1, mola(k * 2.2))
             w += rmsS * 26
@@ -194,16 +199,26 @@ Window {
         sendoVista: barra.visible
     }
 
-    MouseArea {   // o ❚❚ pausa/continua, sem cancelar
-        x: barra.width / 2 + (330 - 17) * barra.escala; y: barra.height - (50 + 18) * barra.escala
-        width: 34 * barra.escala; height: 36 * barra.escala
-        cursorShape: Qt.PointingHandCursor
-        onClicked: if (typeof ponte !== "undefined") ponte.pausar()
-    }
-    MouseArea {   // o X fecha o Modo Ajudante
-        x: barra.width / 2 + (370 - 17) * barra.escala; y: barra.height - (50 + 18) * barra.escala
-        width: 34 * barra.escala; height: 36 * barra.escala
-        cursorShape: Qt.PointingHandCursor
-        onClicked: barra.fechar()
+    // Os botões ❚❚ (pausa/continua, sem cancelar) e ✕ (sai do Modo Ajudante): uma janelinha
+    // invisível só em cima deles, a única parte da barra que pega clique.
+    Window {
+        id: botoes
+        transientParent: null
+        flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus
+        color: "transparent"
+        visible: barra.visible && barra.abrindo > 0.6
+        width: Math.round(80 * barra.escala); height: Math.round(40 * barra.escala)
+        x: barra.x + barra.width / 2 + (410 - 100) * barra.escala
+        y: barra.y + barra.height - (90 + 20) * barra.escala
+        MouseArea {
+            x: 0; width: parent.width / 2; height: parent.height
+            cursorShape: Qt.PointingHandCursor
+            onClicked: if (typeof ponte !== "undefined") ponte.pausar()
+        }
+        MouseArea {
+            x: parent.width / 2; width: parent.width / 2; height: parent.height
+            cursorShape: Qt.PointingHandCursor
+            onClicked: barra.fechar()
+        }
     }
 }

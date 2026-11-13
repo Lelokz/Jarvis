@@ -208,14 +208,8 @@ def main(argv: list[str] | None = None) -> int:
     #
     # A tela cheia continua vindo daqui, porque quem pergunta ao gerenciador de
     # janelas é o Python.
-    # A barrinha do Modo Ajudante só pega clique NA PRÓPRIA barra (a pílula): o resto
-    # da janela dela é transparente e o clique passa pro que está embaixo (12/11/2026).
-    from PySide6.QtCore import QRect
-    from PySide6.QtGui import QRegion, QWindow
-    barra_aj = janela.findChild(QWindow, "barraAjudante")
-    if barra_aj is not None:
-        bw, bh, k = barra_aj.width(), barra_aj.height(), float(barra_aj.property("escala") or 1)
-        barra_aj.setMask(QRegion(QRect(round(bw / 2 - 440 * k), round(bh - 96 * k), round(880 * k), round(92 * k))))
+    # A barrinha do Modo Ajudante: o clique passa por ela (WindowTransparentForInput no QML)
+    # e só os botões pegam clique, numa janelinha deles (13/11/2026; a máscara cortava o desenho).
     olho.mudou.connect(lambda na_frente: janela.setProperty("jogoNaFrente", na_frente))
     olho.definirJanela(int(janela.winId()))
 

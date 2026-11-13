@@ -286,6 +286,11 @@ LEITURA_LOCAL = {"Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWri
                  "ToolSearch", "mcp__jarvis__mostrar"}
 ESFORCOS = ("low", "medium", "high", "xhigh", "max")
 SONNET = "claude-sonnet-5-5"
+# Comandos que abrem programa/site/pasta: barrados no Modo Ajudante (lá é tudo pelo cursor).
+_ABRE_COISA = re.compile(
+    r"(^|[;&|(]\s*|\b(?:nohup|setsid|exec|env)\s+|/)"
+    r"(xdg-open|gio\s+open|gtk-launch|brave(?:-browser)?|firefox|google-chrome|chromium(?:-browser)?|"
+    r"xed|nemo|gnome-text-editor|libreoffice|vlc|mpv|wmctrl|xdotool|ydotool|code)\b")
 
 
 def etiqueta_da_voz(voz, dono: str | None = None) -> str:
@@ -638,6 +643,12 @@ class Agente:
         from jarvis import personas
         modo = personas.atual()
         modo = "" if modo == personas.NORMAL else f", MODO {modo}"
+        # 13/11: no 2º teste ela abriu o YouTube por comando, sem cursor. Ligado, cada
+        # pedido lembra: tudo pela tela, como uma pessoa.
+        if self.no_ajudante:
+            modo += (", MODO AJUDANTE LIGADO: o que for no PC (abrir programa, site, música, pasta) "
+                     "é com tela_olhar/tela_fazer e o TEU cursor, clicando como uma pessoa; nada de "
+                     "comando pra abrir coisa")
         cabecalho = f"[{origem}, {relogio.data_curta(agora.date())}, {agora:%H:%M}{quem}{persona}{jogando}{modo}]"
         mensagem = "\n".join(p for p in (cabecalho, contexto, texto) if p)
         self._rodar(self._enviar(mensagem))
@@ -1159,6 +1170,12 @@ class Agente:
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
                 "permissionDecisionReason": "Use a ferramenta whatsapp_mandar (ela manda arquivo "
                                             "também, no campo `arquivo`), nunca a ponte direto."}}
+        if terminal and self.no_ajudante and _ABRE_COISA.search(comando):
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "Modo Ajudante ligado: o Léo quer VER você fazer. Abra pela "
+                                            "tela com tela_olhar/tela_fazer e o teu cursor (clique no ícone, "
+                                            "na barra de endereço, pesquise), nunca por comando."}}
         if terminal and travas.mexe_na_tela(comando):
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
