@@ -1115,6 +1115,9 @@ class Ciclo:
                 self.emissor.emitir("desbloqueio", id=pedido["id"], expira_em=pedido["expira_em"])
         elif s.tipo == "fim":
             self._fim(s)
+            if getattr(self, "_rotina_do_recado", None):
+                threading.Thread(target=self._avisar_rotina_feita, args=(s.texto, s.interrompido),
+                                 daemon=True).start()
             if getattr(self.agente, "bloquear_ao_terminar", False):
                 # Só agora, com a resposta já falada (antes bloqueava no meio).
                 self.agente.bloquear_ao_terminar = False
@@ -1378,8 +1381,28 @@ class Ciclo:
         """Chegou a hora de um recado que o Jarvis deixou para si mesmo
         (jarvis/nucleo/recados.py): vira um pedido, e ele faz do jeito dele."""
         self.registrador.registrar_estado("recado", texto=recado[:300])
+        # Rotina marcada (13/11/2026): quando ela terminar, o Léo recebe no
+        # WhatsApp (o chat com ele mesmo, como o desbloqueio) o que ela fez.
+        if "rotina" in recado.lower():
+            self._rotina_do_recado = recado
         self._responder(f"[Chegou a hora de um recado que VOCÊ deixou para si mesmo: {recado}] "
                         "Faça o que anotou.", origem="recado")
+
+    def _avisar_rotina_feita(self, fala: str, interrompido: bool) -> None:
+        recado, self._rotina_do_recado = getattr(self, "_rotina_do_recado", None), None
+        w = getattr(self.agente, "whatsapp", None)
+        if not recado or w is None:
+            return
+        try:
+            eu = w.meu_jid()
+            if not eu:
+                return
+            texto = (f"⏰ Rotina marcada: {recado}\n"
+                     + ("(parou no meio) " if interrompido else "") + (fala or "Feito.")).strip()
+            ok, erro = w.enviar(eu, texto[:1500])
+            self.registrador.registrar_estado("rotina_avisada", ok=ok, erro=erro)
+        except Exception as e:  # noqa: BLE001
+            self.registrador.registrar_estado("rotina_avisada", ok=False, erro=str(e))
 
     def do_organizador(self, tipo: str, dados: dict) -> bool:
         """O que o organizador fez (jarvis/organizador). False = agora não dá
