@@ -83,7 +83,30 @@ Window {
     property string corPersona: ""
     // O Modo Ajudante (12/11/2026): a janela grande sai da frente e vira a barrinha embaixo.
     property bool modoAjudante: false
-    function sairDoAjudante() { modoAjudante = false; barraAjudante.visible = false; palco.fechar("tudo"); janela.showMaximized(); janela.raise(); janela.requestActivate() }
+    // Abrir o Modo Janela: o atualizarModoNova (pela janela aparecendo) desliga o Modo Voz e avisa a NOVA.
+    function sairDoAjudante() { palco.fechar("tudo"); janela.showMaximized(); janela.raise(); janela.requestActivate() }
+    // O Modo Voz é o modo principal (13/11/2026, pedido do Léo): a janela não está
+    // à vista (minimizada, fechada pra bandeja) = a barra + o palco na tela dele.
+    // A janela aberta = só pra consultar chat, histórico, ajustes.
+    readonly property bool escondida: !visible || visibility === Window.Minimized || visibility === Window.Hidden
+    onEscondidaChanged: Qt.callLater(atualizarModoNova)
+    Component.onCompleted: Qt.callLater(atualizarModoNova)
+    function atualizarModoNova() {
+        if (escondida && !modoAjudante) {
+            modoAjudante = true
+            if (typeof ponte !== "undefined") ponte.entrarAjudante()
+        } else if (!escondida && modoAjudante) {
+            modoAjudante = false
+            palco.fechar("tudo")
+            if (typeof ponte !== "undefined") ponte.sairAjudante()
+        }
+    }
+    // Jogando, gravando ou em foco: a barra some enquanto ela está quieta (só aparece
+    // se ela falar ou ele chamar).
+    readonly property bool emFoco: !!ajustes && (ajustes.foco_ate === -1 || (ajustes.foco_ate || 0) * 1000 > relogioFoco.agora)
+    readonly property bool quieta: jogo !== "" || gravando || emFoco
+    QtObject { id: relogioFoco; property real agora: Date.now() }
+    Timer { interval: 30000; running: true; repeat: true; onTriggered: relogioFoco.agora = Date.now() }
     property string textoPensando: "Pensando…"
     property real usoCinco: -1
     property real voltaCinco: 0
@@ -322,6 +345,8 @@ Window {
         }
         function onVoceDisse(texto, origem) { falasAtual.acrescentar("voce", texto, { origem: origem }) }
         function onJarvisDisse(texto, acao, perguntando, opcoes) {
+            // 13/11: aviso de WhatsApp não entra mais no meio da conversa (vai pro palco).
+            if (String(acao || "").indexOf("whatsapp") === 0) return;
             escrita.esvaziar();
             falasAtual.acrescentar("jarvis", texto, { perguntando: perguntando, opcoes: opcoes });
             atualizarLista.restart();
@@ -1423,11 +1448,13 @@ Window {
         id: barraAjudante
         objectName: "barraAjudante"
         visible: false
+        // Modo Voz: a tela fica normal; tu chama, ela acorda e a barra abre. Dormiu, fecha.
+        aberta: janela.modoAjudante && interno.estado !== "dormindo"
         estado: interno.estado
         nivelMic: interno.nivel
         corPersona: tema.persona
         nomePersona: janela.persona === "friday" ? "FRIDAY" : "JARVIS"
-        onFechar: { janela.sairDoAjudante(); if (typeof ponte !== "undefined") ponte.sairAjudante() }
+        onFechar: janela.sairDoAjudante()
     }
     // O palco (13/11/2026): o que ela desenha na tela do Léo no Modo Ajudante.
     Palco {
@@ -1435,14 +1462,15 @@ Window {
         objectName: "palco"
         cor: tema.persona
         onFecharPedido: palco.fechar("tudo")
+        onEscreveuZap: function (chat, texto) { if (typeof ponte !== "undefined") ponte.whatsEscrever(chat, texto) }
     }
     Connections {
         target: typeof ponte !== "undefined" ? ponte : null
         ignoreUnknownSignals: true
         function onPalcoPedido(p) {
             if (p.acao === "fechar") { palco.fechar(p.id); return }
-            var erro = palco.mostrar(p.id, p.qml, p.onde)
-            ponte.palcoResultado(p.chave, erro)
+            var erro = palco.mostrar(p.id, p.qml, p.onde, p.chat)
+            if (p.chave) ponte.palcoResultado(p.chave, erro)
         }
     }
     Connections {
@@ -1451,7 +1479,7 @@ Window {
         function onAjudanteMudou(ligado) {
             // 13/11: visible direto, não só pela ligação (que o gerenciador de janelas
             // pode quebrar quando a janela fecha e abre de novo).
-            if (ligado) { janela.modoAjudante = true; barraAjudante.visible = true; barraAjudante.raise(); janela.hide() }
+            if (ligado) janela.hide()      // o atualizarModoNova liga o Modo Voz
             else janela.sairDoAjudante()
         }
     }

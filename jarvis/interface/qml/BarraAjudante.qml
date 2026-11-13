@@ -26,7 +26,7 @@ Window {
     // brilho). Agora a barra inteira deixa o clique passar e os botões têm janelinha própria.
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus
            | Qt.WindowTransparentForInput
-    title: "NOVA · Modo Ajudante"
+    title: "NOVA · Modo Voz"
 
     property string estado: "dormindo"       // o da NOVA
     property real nivelMic: 0
@@ -47,8 +47,20 @@ Window {
         : (estado === "falando" ? "falando" : (estado === "escutando" || estado === "ouvindo") ? "ouvindo" : "parado")
     readonly property color corAlvo: pausado ? Qt.darker(corPersona, 1.6) : modo === "ouvindo" ? "#38d39f" : modo === "pensando" ? "#9b7bff" : corPersona
 
-    onVisibleChanged: if (visible) { abrindo = 0; entrar.restart() }
-    NumberAnimation { id: entrar; target: barra; property: "abrindo"; from: 0; to: 1; duration: 900 }
+    // O Modo Voz (13/11/2026): a barra só existe na tela enquanto ela está acordada.
+    // `aberta` true = abre com a mola; false = encolhe de volta pra bolinha e some.
+    property bool aberta: false
+    onAbertaChanged: {
+        if (aberta) { sair.stop(); if (!visible) abrindo = 0; visible = true; raise(); entrar.restart() }
+        else if (visible) { entrar.stop(); sair.restart() }
+    }
+    onVisibleChanged: if (visible && abrindo === 0) entrar.restart()
+    NumberAnimation { id: entrar; target: barra; property: "abrindo"; to: 1; duration: 900 }
+    SequentialAnimation {
+        id: sair
+        NumberAnimation { target: barra; property: "abrindo"; to: 0; duration: 450; easing.type: Easing.InBack }
+        ScriptAction { script: barra.visible = false }
+    }
 
     Connections {
         target: typeof ponte !== "undefined" ? ponte : null

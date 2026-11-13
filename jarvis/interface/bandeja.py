@@ -62,7 +62,9 @@ class Bandeja(QObject):
 
     @staticmethod
     def disponivel() -> bool:
-        return QSystemTrayIcon.isSystemTrayAvailable()
+        # O teste visual (testes/ver_modo_voz.py) roda numa tela virtual sem bandeja.
+        import os
+        return os.environ.get("NOVA_TESTE_BANDEJA") == "1" or QSystemTrayIcon.isSystemTrayAvailable()
 
     @Slot(QColor, str, bool)
     def definir(self, cor: QColor, estado: str, conectado: bool) -> None:

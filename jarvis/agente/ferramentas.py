@@ -179,16 +179,16 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
     ferramentas += _ferramentas_da_tela(cor_do_cursor)
     if ajudante is not None:
         @tool("modo_ajudante",
-              "Liga ou desliga o Modo Ajudante: a janela grande some e vira a barrinha embaixo da tela "
+              "Liga ou desliga o Modo Voz (o antigo Modo Ajudante): a janela grande some e vira a barrinha embaixo da tela "
               "(mostra o que você ouve, pensa e fala), pra ele ver a tela enquanto você ajuda. Ligue quando "
-              "ele pedir 'modo ajudante', 'me ajuda aqui no PC', 'me mostra como faz' ou 'faz pra mim' algo na "
-              "tela; desligue quando ele disser que acabou. Dois jeitos: 'FAZ PRA MIM' = você mesma faz com "
+              "ele pedir 'modo voz', 'modo ajudante', 'me ajuda aqui no PC', 'me mostra como faz' ou 'faz pra mim' algo na "
+              "tela. Ele é o modo PRINCIPAL (a NOVA liga nele, sem janela). ligar=false ABRE o MODO JANELA (a janela grande, com chats, histórico e ajustes): só quando ele pedir ('abre o modo janela', 'abre a janela'); quando ele fecha a janela, volta o Modo Voz sozinho. Dois jeitos: 'FAZ PRA MIM' = você mesma faz com "
               "tela_fazer. 'ME MOSTRA' = um passo POR VEZ: aponte com {\"apontar\":[x,y]} (sem clicar), diga "
               "em uma frase curta o que ele tem que fazer e ESPERE ele fazer antes do próximo passo (nunca "
               "liste vários passos: ele esquece).", {"ligar": bool})
         async def _ajudante(args):
             ajudante(bool(args.get("ligar", True)))
-            return _texto("Modo Ajudante " + ("ligado: a barra está na tela." if args.get("ligar", True) else "desligado."))
+            return _texto("Modo Voz " + ("ligado: a barra está na tela." if args.get("ligar", True) else "desligado."))
         ferramentas.append(_ajudante)
     if palco is not None:
         ferramentas.append(_ferramenta_palco(palco))
@@ -281,7 +281,7 @@ def _ferramenta_palco(palco):
 
     @tool("palco",
           "Mostra coisas NA TELA do Léo, por cima de tudo (o PALCO), desenhadas por você em QML na hora. "
-          "No Modo Ajudante é o ÚNICO jeito de mostrar algo (a janela está escondida: nunca diga 'olha na "
+          "No Modo Voz é o ÚNICO jeito de mostrar algo (a janela está escondida: nunca diga 'olha na "
           "janela'). Use pra comparar produtos, mostrar preço, tabela, gráfico, conversa, passos da tarefa, "
           "resumo, apontar um lugar da tela, avisar que fez algo. Seja DINÂMICA: escolha a forma que combina "
           "com o pedido, combine peças, invente. Fale só o resumo; o detalhe fica no palco. "

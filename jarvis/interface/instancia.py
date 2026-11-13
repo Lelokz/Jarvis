@@ -34,11 +34,15 @@ class Instancia(QObject):
         self._nome = str(caminho_do_cadeado(nome))
         self._servidor: QLocalServer | None = None
 
-    def tomar(self) -> bool:
-        """True = sou a primeira. False = já havia outra, e ela foi avisada."""
+    def tomar(self, mostrar: bool = True) -> bool:
+        """True = sou a primeira. False = já havia outra, e ela foi avisada
+        (`mostrar` False: o "Ligar NOVA" com ela já ligada não abre a janela)."""
         sonda = QLocalSocket()
         sonda.connectToServer(self._nome)
         if sonda.waitForConnected(300):
+            if not mostrar:
+                sonda.disconnectFromServer()
+                return False
             sonda.write(b"mostrar\n")
             sonda.flush()
             sonda.waitForBytesWritten(300)

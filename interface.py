@@ -164,8 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     # Uma interface só. Antes de abrir janela: a segunda tentativa não deve
     # sequer piscar uma janela nova, e sim trazer a que já existe.
     instancia = Instancia()
-    if modo_normal and not instancia.tomar():
-        print("  a NOVA já estava aberta — trouxe a janela para a frente")
+    if modo_normal and not instancia.tomar(mostrar=not args.na_bandeja):
+        print("  a NOVA já estava ligada" + ("" if args.na_bandeja else " — trouxe a janela para a frente"))
         return 0
 
     # Sem pedir nada, a janela sem moldura desenhava à taxa cheia da tela —
