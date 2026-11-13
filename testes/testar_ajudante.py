@@ -81,7 +81,7 @@ def main() -> int:
         feito = ajudante.fazer([{"tecla": "End"}, {"tecla": "Home"}], 1.5)
         ajudante.PAUSA.clear()
         checa("pausada, ela para na hora e não faz o resto (13/11: não trava mais a tarefa)",
-              time.monotonic() - t0 < 0.5 and len(feito) == 1 and "PAUSADA" in feito[0], str(feito))
+              time.monotonic() - t0 < 0.5 and len(feito) == 1 and "peraí" in feito[0], str(feito))
         sys.path.insert(0, str(RAIZ))
         import assistente
         checa("'pausa' e 'espera aí' pausam", assistente.e_pedido("Pausa!", assistente.COMANDOS_DE_PAUSAR)

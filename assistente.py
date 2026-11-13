@@ -200,7 +200,14 @@ COMANDOS_DE_PARAR = {
 
 # Pausar SEM cancelar (Modo Ajudante, 12/11/2026): ela congela no passo e espera.
 COMANDOS_DE_PAUSAR = {"pausa", "pausar", "pausa ai", "espera", "espera ai", "pera", "pera ai", "calma",
-                      "calma ai", "segura", "segura ai"}
+                      "calma ai", "segura", "segura ai",
+                      # 13/11: "peraí" vira "perai" (sem espaço) e não pausava de primeira.
+                      "perai", "peraê", "perae", "pera la", "espera la", "pera um pouco", "espera um pouco",
+                      "pera um pouquinho", "espera um pouquinho", "pera um segundo", "espera um segundo",
+                      "pera um minuto", "espera um minuto", "peraí", "pera pera", "calma calma", "opa opa",
+                      "opa pera", "opa perai", "opa espera", "nao nao pera", "nao pera", "nao espera", "nao perai"}
+# Escritos como se fala; guardados já normalizados ("um" some, "peraí" vira "perai").
+COMANDOS_DE_PAUSAR = {normalizar(c) for c in COMANDOS_DE_PAUSAR}
 COMANDOS_DE_CONTINUAR = {"continua", "continuar", "pode continuar", "segue", "pode seguir", "vai", "pode ir",
                          "continua ai", "volta", "pode voltar"}
 
@@ -209,6 +216,13 @@ def e_pedido(texto: str, comandos: set[str]) -> bool:
     palavras = normalizar(texto).split()
     sem_repetir = [p for i, p in enumerate(palavras) if i == 0 or p != palavras[i - 1]]
     return " ".join(sem_repetir) in comandos
+
+
+def comeca_com_pausa(texto: str) -> bool:
+    """"Peraí, que não é esse" / "espera, abre o outro": começa com o peraí e segue
+    falando (13/11). Ela cala na hora e escuta o resto como pedido."""
+    palavras = normalizar(texto).split()
+    return any(" ".join(palavras[:n]) in COMANDOS_DE_PAUSAR for n in (1, 2, 3)) and len(palavras) > 1
 
 
 def e_pedido_de_parar(texto: str) -> bool:
@@ -728,7 +742,12 @@ class Ciclo:
     def _trecho_do_locutor(self, texto: str, dur: float, atraso: float) -> None:
         """A legenda da barra (13/11): a frase sai quando o som DELA começa, não quando
         o pedaço entra na fila da placa (atraso = o que ainda toca antes)."""
-        emitir = lambda: self.emissor.emitir("fala_trecho", texto=texto, dur=round(dur, 3))
+        loc = self._locutor
+
+        def emitir():
+            # 13/11: cortada (peraí, Parar, fala nova), a legenda do resto não aparece mais.
+            if loc is None or not loc.cancelado:
+                self.emissor.emitir("fala_trecho", texto=texto, dur=round(dur, 3))
         if atraso > 0.05:
             threading.Timer(atraso, emitir).start()
         else:
@@ -984,19 +1003,28 @@ class Ciclo:
                 self._locutor.cancelar()
             if self.agente.ocupado:
                 self.agente.interromper()
-            self._falar("Pausei. Pode falar.")
+            self._falar("Pausei.")
             self._renovar("janela reiniciada")
             return
+        if comeca_com_pausa(texto) and (self.agente.ocupado or self.agente.no_ajudante):
+            # "Peraí, ..." no meio da fala: a voz e a legenda param já; o resto é pedido.
+            if self._locutor is not None:
+                self._locutor.cancelar()
+            self.registrador.registrar_estado("interrompeu_falando", texto=texto)
+        # 13/11 (2º): a pausa dura até ele falar de novo. O que ele disser depois do
+        # "peraí" MANDA: ordem nova ou correção ela faz na hora, sem esperar "continua".
         pausada = _aj.PAUSA.is_set()
         if pausada:
+            self._pausar(False)
             if e_pedido(texto, COMANDOS_DE_CONTINUAR):
-                self._pausar(False)
-                nota = ("[O Léo disse 'continua': siga a tarefa que foi pausada de onde parou, "
-                        "levando em conta o que ele explicou. Olhe a tela antes.]")
+                nota = ("[O Léo disse 'continua': siga a tarefa que foi pausada de onde parou. "
+                        "Olhe a tela antes.]")
             else:
-                nota = ("[Você está PAUSADA pelo Léo no meio da tarefa (a tela está proibida). Ele está "
-                        "explicando: responda em voz e espere ele dizer 'continua' pra seguir.]")
+                nota = ("[O Léo tinha te pausado e agora disse isto. É o que vale AGORA: se for "
+                        "ordem ou correção, faça já (a tela está liberada); se ele explicou algo da "
+                        "tarefa, siga a tarefa levando isso em conta; se for só pergunta, responda.]")
             self._contexto = "\n".join(p for p in (self._contexto, nota) if p)
+            pausada = False
         if self.agente.ocupado:
             if e_pedido_de_parar(texto):
                 self.registrador.registrar_estado("interrompeu", texto=texto)

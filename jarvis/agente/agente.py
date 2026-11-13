@@ -1169,8 +1169,8 @@ class Agente:
         if _aj.PAUSA.is_set() and str(entrada.get("tool_name") or "").endswith("tela_fazer"):
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                "permissionDecisionReason": "Você está PAUSADA pelo Léo. Não mexa na tela: escute e "
-                                            "responda o que ele disser, e só siga quando ele disser 'continua'."}}
+                "permissionDecisionReason": "O Léo disse 'peraí' agora: pare aqui e fique quieta. "
+                                            "A próxima fala dele chega como mensagem nova e manda."}}
         comando = str((entrada.get("tool_input") or {}).get("command") or "")
         terminal = entrada.get("tool_name") in travas.TERMINAIS
         if terminal and re.search(r"(localhost|127\.0\.0\.1):8080/api/send", comando):

@@ -45,7 +45,7 @@ Window {
 
     readonly property string modo: estado === "pensando" ? "pensando"
         : (estado === "falando" ? "falando" : (estado === "escutando" || estado === "ouvindo") ? "ouvindo" : "parado")
-    readonly property color corAlvo: pausado ? "#ffb454" : modo === "ouvindo" ? "#38d39f" : modo === "pensando" ? "#9b7bff" : corPersona
+    readonly property color corAlvo: pausado ? Qt.darker(corPersona, 1.6) : modo === "ouvindo" ? "#38d39f" : modo === "pensando" ? "#9b7bff" : corPersona
 
     onVisibleChanged: if (visible) { abrindo = 0; entrar.restart() }
     NumberAnimation { id: entrar; target: barra; property: "abrindo"; from: 0; to: 1; duration: 900 }
@@ -60,7 +60,8 @@ Window {
             barra.ultimaFala = Date.now() / 1000
         }
         function onFalaNivel(v) { barra.nivelFala = v }
-        function onPausaMudou(p) { barra.pausado = p }
+        // pausou: a voz parou, então a legenda some junto (13/11)
+        function onPausaMudou(p) { barra.pausado = p; if (p) { barra.frase = null; barra.legenda = "" } }
         // A fala do Léo NÃO vira legenda (pedido dele, 12/11): a barra verde já mostra que está ouvindo.
         function onVoceDisse(texto, origem) { barra.frase = null; barra.legenda = "" }
         // 13/11: "ouvindo" NÃO apaga mais nada (o microfone fica aberto enquanto ela
@@ -80,7 +81,6 @@ Window {
         return nomePersona
     }
     function legendaDaFala() {
-        if (pausado && modo !== "falando") return "Pausado. Pode falar; diz “continua” pra eu seguir."
         if (!frase) return legenda !== "" ? legenda : (modo === "ouvindo" ? "Ouvindo…" : "")
         // a última frase dela fica uns 6 s depois de acabar
         if (modo !== "falando" && Date.now() / 1000 > frase.t0 + frase.dur + 6)

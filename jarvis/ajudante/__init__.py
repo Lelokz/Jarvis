@@ -87,7 +87,7 @@ def fazer(acoes: list[dict], escala: float) -> list[str]:
     feito = []
     for a in acoes:
         if PAUSA.is_set():       # "pausa": para aqui (13/11; antes ficava esperando e travava a tarefa)
-            feito.append("PAUSADA pelo Léo aqui: o resto não foi feito. Espere ele dizer 'continua'.")
+            feito.append("O Léo disse 'peraí' aqui: o resto não foi feito. Pare e fique quieta; a próxima fala dele manda.")
             break
         if "clicar" in a or "clicar_duplo" in a or "clicar_direito" in a or "apontar" in a:
             chave = next(k for k in ("clicar", "clicar_duplo", "clicar_direito", "apontar") if k in a)
