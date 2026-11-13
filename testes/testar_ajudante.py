@@ -98,6 +98,14 @@ def main() -> int:
         from jarvis.agente.ferramentas import atalho_na_tela
         checa("só o nome do site e a pesquisa na caixa passam",
               atalho_na_tela([{"digitar": "youtube.com"}, {"digitar": "The Emptiness Machine"}]) is None)
+        from jarvis.agente.ferramentas import pediu_atalho
+        checa("se ELE mandou o link, pode digitar",
+              pediu_atalho(["abre esse aqui https://kabum.com.br/produto/1 pra mim"], "kabum.com.br/produto/1"))
+        checa("se ele falou de link/endereço/caminho, pode",
+              pediu_atalho(["digita o endereço do vídeo direto"], "youtube.com/watch?v=x")
+              and pediu_atalho(["vai pelo caminho da pasta"], "/home/lelokz/Videos"))
+        checa("pediu só a música: não pode",
+              not pediu_atalho(["toca The Emptiness Machine no YouTube"], "youtube.com/results?search_query=x"))
         checa("https, www e caminho de pasta também são barrados",
               all(atalho_na_tela([{"digitar": t}]) for t in ("https://youtu.be/x", "www.google.com", "/home/lelokz", "kabum.com.br/produto/1")))
         checa("outra voz não pode mexer no PC com o cursor",

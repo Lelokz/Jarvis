@@ -176,7 +176,7 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
 
         ferramentas += [_contatos, _conversa, _mandar]
 
-    ferramentas += _ferramentas_da_tela(cor_do_cursor)
+    ferramentas += _ferramentas_da_tela(cor_do_cursor, falas_do_pedido)
     if ajudante is not None:
         @tool("modo_ajudante",
               "Liga ou desliga o Modo Voz (o antigo Modo Ajudante): a janela grande some e vira a barrinha embaixo da tela "
@@ -203,7 +203,7 @@ REGRAS_DA_TELA = (
     "comando no lugar de clicar (no 'Salvar como', clique na pasta e digite só o NOME do "
     "arquivo). Site: na barra do navegador digite SÓ o nome do site (youtube.com) e Enter; a "
     "pesquisa você digita NA CAIXA DE PESQUISA do site e clica no resultado. NUNCA link pronto "
-    "(youtube.com/results?..., https://..., endereço de vídeo): é barrado. Faça várias ações por "
+    "(youtube.com/results?..., https://..., endereço de vídeo) a não ser que ELE mande o link ou peça: é barrado. Faça várias ações por "
     "olhada e só olhe de novo quando precisar.")
 
 # 13/11 (de novo): ela digitou "youtube.com/results?search_query=..." na barra e foi direto,
@@ -221,7 +221,18 @@ def atalho_na_tela(acoes) -> str | None:
     return None
 
 
-def _ferramentas_da_tela(cor_do_cursor) -> list:
+def pediu_atalho(falas: list[str], digitado: str) -> bool:
+    """13/11: link/caminho pronto só quando ELE pediu: mandou o próprio link (está no que ele
+    disse ou escreveu) ou falou de link/endereço/caminho/url no pedido."""
+    from jarvis.nucleo.atalhos import normalizar
+    dito = " ".join(falas or [])
+    sem_esquema = re.sub(r"^(https?://)?(www\.)?", "", digitado.strip()).rstrip("/")
+    if sem_esquema and sem_esquema.lower() in dito.lower():
+        return True
+    return bool(re.search(r"\b(link|links|endereco|url|caminho)\b", normalizar(dito)))
+
+
+def _ferramentas_da_tela(cor_do_cursor, falas_do_pedido=lambda: []) -> list:
     import base64
 
     estado = {"escala": 1.5}
@@ -260,7 +271,7 @@ def _ferramentas_da_tela(cor_do_cursor) -> list:
         if not isinstance(acoes, list) or not acoes:
             return _texto("Faltou a lista de ações.", True)
         atalho = atalho_na_tela(acoes)
-        if atalho:
+        if atalho and not pediu_atalho(falas_do_pedido(), atalho):
             return _texto(f"Barrado, nada foi feito: «{atalho[:80]}» é link/caminho pronto, e o Léo quer ver "
                           "você fazer como uma pessoa. Na barra do navegador digite SÓ o nome do site "
                           "(ex.: youtube.com) e Enter; depois clique na caixa de pesquisa DO SITE, digite o "

@@ -154,6 +154,24 @@ def main() -> int:
         ev(ev="estado", estado="pensando")
         colher(1.0)
 
+        print("-- frase grande: o balão quebra linha e cresce (nada cortado) --")
+        longa = ("Achei três SSDs de um terabyte que valem a pena: o Kingston NV2 é o mais barato com boa "
+                 "avaliação, o Samsung 980 PRO é o mais rápido mas custa quase o dobro, e o genérico eu não "
+                 "recomendo porque tem poucas avaliações e demora doze dias pra chegar.")
+        ev(ev="estado", estado="falando")
+        ev(ev="fala_trecho", texto=longa, dur=4.0)
+        colher(5.0)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1920x1080", "-i", TELA,
+                        "-frames:v", "1", str(saida / "legenda-longa.png")])
+        geo = subprocess.run(["xwininfo", "-display", TELA, "-name", "NOVA · Modo Voz"], capture_output=True, text=True).stdout
+        altura = int(next((l.split(":")[1] for l in geo.splitlines() if "Height:" in l), "0"))
+        checa("a barra cresceu pra caber a frase (várias linhas)", altura > round(270 * 0.62) + 30, altura)
+        ev(ev="estado", estado="ouvindo")
+        colher(7.5)
+        geo = subprocess.run(["xwininfo", "-display", TELA, "-name", "NOVA · Modo Voz"], capture_output=True, text=True).stdout
+        altura = int(next((l.split(":")[1] for l in geo.splitlines() if "Height:" in l), "0"))
+        checa("e volta ao tamanho normal quando a frase some", altura == round(270 * 0.62), altura)
+
         print("-- dormiu: a barra fecha; chamou de novo: abre de novo --")
         ev(ev="estado", estado="dormindo")
         colher(1.5)

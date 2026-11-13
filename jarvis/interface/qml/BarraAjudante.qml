@@ -15,7 +15,11 @@ Window {
     readonly property real escala: 0.62
     // 270 de altura com a pílula a 90 do pé: sobra lugar pro brilho em volta (antes cortava)
     // e pra legenda em cima. A janela desce 40 por cima da barra de tarefas, só com o brilho.
-    width: Math.round(980 * escala); height: Math.round(270 * escala)
+    // 13/11: a legenda grande quebra linha e o balão cresce PRA CIMA (a janela cresce junto,
+    // senão o texto saía do balão e era cortado). Até 6 linhas; passou, mostra as últimas.
+    property int linhasLegenda: 1
+    readonly property int maxLinhas: 6
+    width: Math.round(980 * escala); height: Math.round((270 + (linhasLegenda - 1) * 32) * escala)
     // Janela de verdade, não "filha" da janela grande: senão o Cinnamon some com
     // ela junto quando a NOVA minimiza (foi o que aconteceu no teste de 12/11).
     transientParent: null
@@ -119,6 +123,22 @@ Window {
         property real ultimoNivel: 0
         function rgba(c, a) { return "rgba(" + (c[0] | 0) + "," + (c[1] | 0) + "," + (c[2] | 0) + "," + a + ")" }
         function clara(c, k) { return [c[0] + (255 - c[0]) * k, c[1] + (255 - c[1]) * k, c[2] + (255 - c[2]) * k] }
+        // quebra a frase em linhas que cabem em `max` (palavra inteira; palavra gigante quebra no meio)
+        function quebrar(g, texto, max) {
+            var palavras = texto.split(" "), linhas = [], atual = ""
+            for (var i = 0; i < palavras.length; i++) {
+                var tenta = atual ? atual + " " + palavras[i] : palavras[i]
+                if (g.measureText(tenta).width <= max || !atual) atual = tenta
+                else { linhas.push(atual); atual = palavras[i] }
+                while (g.measureText(atual).width > max && atual.length > 1) {
+                    var n = atual.length
+                    while (n > 1 && g.measureText(atual.slice(0, n)).width > max) n--
+                    linhas.push(atual.slice(0, n)); atual = atual.slice(n)
+                }
+            }
+            if (atual) linhas.push(atual)
+            return linhas
+        }
         function mola(t) { t = Math.min(1, Math.max(0, t)); return 1 - Math.exp(-6 * t) * Math.cos(9 * t) }
         function pilula(g, x, y, w, h) {
             var r = h / 2; g.beginPath(); g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2)
@@ -184,18 +204,24 @@ Window {
             if (k > 0.8 && texto) {
                 var rot = barra.rotuloAgora()
                 g.font = "500 24px 'Inter Variable'"
-                var tw = Math.min(W - 80, Math.max(g.measureText(texto).width, 160)), lx = cx - tw / 2 - 22, ly = base - 104
-                g.fillStyle = "rgba(9,12,18,0.88)"; g.beginPath(); g.roundedRect(lx, ly, tw + 44, 52, 16, 16); g.fill()
+                var linhas = quebrar(g, texto, W - 124)
+                if (linhas.length > barra.maxLinhas) linhas = linhas.slice(linhas.length - barra.maxLinhas)
+                if (linhas.length !== barra.linhasLegenda) barra.linhasLegenda = Math.max(1, linhas.length)
+                var larg = 0; for (var li = 0; li < linhas.length; li++) larg = Math.max(larg, g.measureText(linhas[li]).width)
+                var tw = Math.max(larg, 160), bh = 20 + linhas.length * 32
+                var lx = cx - tw / 2 - 22, ly = base - 52 - bh
+                g.fillStyle = "rgba(9,12,18,0.88)"; g.beginPath(); g.roundedRect(lx, ly, tw + 44, bh, 16, 16); g.fill()
                 g.strokeStyle = rgba(cor, 0.4); g.lineWidth = 1; g.stroke()
                 g.fillStyle = rgba(cor, 1); g.font = "700 10px 'Inter Variable'"; g.textBaseline = "alphabetic"
                 g.fillText(rot.split("").join(" "), lx + 22, ly - 8)
                 g.fillStyle = "#e6ebf2"; g.font = "500 24px 'Inter Variable'"; g.textBaseline = "middle"
-                g.fillText(texto, lx + 22, ly + 27)
+                for (li = 0; li < linhas.length; li++) g.fillText(linhas[li], lx + 22, ly + 26 + li * 32)
                 if (!barra.pausado && barra.frase && texto.length < barra.frase.texto.length) {
-                    var cxx = lx + 22 + Math.min(tw, g.measureText(texto).width) + 4
-                    g.fillStyle = rgba(cor, (f % 16) < 9 ? 1 : 0.2); g.fillRect(cxx, ly + 15, 3, 24)
+                    var ult = linhas[linhas.length - 1]
+                    var cxx = lx + 22 + g.measureText(ult).width + 4
+                    g.fillStyle = rgba(cor, (f % 16) < 9 ? 1 : 0.2); g.fillRect(cxx, ly + 14 + (linhas.length - 1) * 32, 3, 24)
                 }
-            }
+            } else if (barra.linhasLegenda !== 1) barra.linhasLegenda = 1
             // os botões: pausar/continuar e fechar (sai do Modo Ajudante)
             if (w > 300 && h > 40) {
                 g.globalAlpha = Math.min(1, (w - 300) / 300)
