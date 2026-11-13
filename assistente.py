@@ -212,6 +212,22 @@ COMANDOS_DE_CONTINUAR = {"continua", "continuar", "pode continuar", "segue", "po
                          "continua ai", "volta", "pode voltar"}
 
 
+def qml_do_zap(nome: str, mensagens: list, resposta: str = "", ja_vistas: int = 0) -> str:
+    """O pop-up do WhatsApp: a peça Conversa com as últimas mensagens e a barra de responder."""
+    from jarvis import palco
+    lista = ", ".join("{de: %s, texto: %s, hora: %s}" % (
+        palco.qml_texto("eu" if eu else "ela"), palco.qml_texto(t[:600]), palco.qml_texto(f"{q:%H:%M}"))
+        for q, _quem, t, eu in mensagens[-6:])
+    return (f"Conversa {{ contato: {palco.qml_texto(nome)}; campo: true; largura: 440; "
+            f"jaVistas: {ja_vistas}; entrar: {'false' if ja_vistas else 'true'}; "
+            f"resposta: {palco.qml_texto(resposta)}; mensagens: [{lista}] }}")
+
+
+def _id_do_zap(chat: str) -> str:
+    """O id do pop-up de uma conversa no palco (um por pessoa)."""
+    return "zap-" + chat.split("@")[0][-24:]
+
+
 def e_pedido(texto: str, comandos: set[str]) -> bool:
     palavras = normalizar(texto).split()
     sem_repetir = [p for i, p in enumerate(palavras) if i == 0 or p != palavras[i - 1]]
@@ -1118,6 +1134,9 @@ class Ciclo:
         elif s.tipo == "mostrar":
             self.registrador.registrar_estado("mostrar", titulo=s.titulo, texto=s.texto)
             self.emissor.emitir("mostrar", titulo=s.titulo, texto=s.texto)
+        elif s.tipo == "zap_mandado":    # mandou no WhatsApp: o pop-up mostra e fecha (13/11)
+            dados = json.loads(s.texto)
+            self.zap_mandado(dados["jid"], dados["texto"])
         elif s.tipo == "palco":          # o palco do Ajudante (13/11/2026): a janela desenha
             self.emissor.emitir("palco", **json.loads(s.texto))
         elif s.tipo == "ajudante":       # o Modo Ajudante: a janela vira a barrinha (12/11/2026)
@@ -1333,8 +1352,9 @@ class Ciclo:
     # -- WhatsApp: chegou mensagem ------------------------------------------
 
     def anunciar_whatsapp(self) -> None:
-        """Fala o que chegou no WhatsApp e fica ouvindo, para o Léo poder
-        responder sem dizer "hey Jarvis" ("responde que eu chego às oito")."""
+        """O que a triagem decidiu (jarvis/agente/triagem.py, 13/11/2026): fala
+        CURTO e abre o pop-up da conversa no palco, e fica ouvindo pra ele
+        responder sem "hey Jarvis". Nada vai pro chat da janela."""
         # Com uma pergunta do Claude no ar, o aviso espera: a próxima fala do
         # Léo é a resposta dela, e um aviso no meio embaralharia as duas. Com
         # uma resposta sendo falada em frases, também: não corta no meio.
@@ -1343,25 +1363,26 @@ class Ciclo:
         aviso = self.avisos.checar()
         if aviso is None:
             return
-        # Conversa que o Léo está tendo pelo celular: só aparece na janela.
-        for texto in aviso.mostrar:
-            self.registrador.registrar_estado("whatsapp_so_janela", fala=texto)
-            self.emissor.emitir("jarvis_disse", texto=texto, acao="whatsapp:silenciosa",
-                                perguntando=False)
+        # Ele respondeu pelo celular com o pop-up aberto: fecha.
+        for chat in aviso.fechar:
+            self.registrador.registrar_estado("whatsapp_respondeu_no_celular")
+            self.emissor.emitir("palco", acao="fechar", id=_id_do_zap(chat))
         if not aviso.falar:
             return
-        # Jogando: nada de anunciar cada mensagem. Aparece na janela e entra no
-        # resumo que ele ouve quando fechar o jogo.
-        if self.jogo or self.gravando or self.em_foco():
+        # Jogando, gravando ou em foco: só o urgente passa. O resto entra no
+        # resumo que ele ouve quando sair (e no "tem mensagem?").
+        if (self.jogo or self.gravando or self.em_foco()) and not aviso.urgente:
             for fala, (nome, n) in zip(aviso.falar, aviso.nomes or []):
                 self._whats_no_jogo[nome] = self._whats_no_jogo.get(nome, 0) + n
                 self.registrador.registrar_estado("whatsapp_no_jogo", fala=fala)
-                self.emissor.emitir("jarvis_disse", texto=fala.removesuffix(" " + self.avisos.persona.whats_oferta),
-                                    acao="whatsapp:silenciosa", perguntando=False)
+                from jarvis.agente import triagem
+                triagem.guardar_pendente(triagem.Decisao("", nome, False, "depois", resumo=fala))
             return
+        # O pop-up da conversa no palco (só de pessoa; grupo é só a fala).
+        for p in aviso.popups:
+            self._abrir_zap(p["chat"], p["nome"], p["mensagens"])
         # O aviso é SEMPRE na caixa de som do PC, nunca no celular (decisão do
         # Léo: "imagina no meio da aula"; lá o próprio WhatsApp já notifica).
-        # A conversa pelo celular continua depois, no celular.
         corpo, self._corpo = self._corpo, None
         try:
             self._contexto = aviso.contexto
@@ -1378,6 +1399,51 @@ class Ciclo:
                 self._mudar_estado("dormindo")
         finally:
             self._corpo = corpo
+
+    def _abrir_zap(self, chat: str, nome: str, mensagens: list, resposta: str = "", ja_vistas: int = 0) -> None:
+        """O pop-up do WhatsApp no palco (a peça Conversa, com a barra de responder)."""
+        qml = qml_do_zap(nome, mensagens, resposta, ja_vistas)
+        self.emissor.emitir("palco", acao="mostrar", id=_id_do_zap(chat), onde="direita", qml=qml, chave="", chat=chat)
+        if self.avisos is not None:
+            if resposta:
+                self.avisos.fechou(chat)
+            else:
+                self.avisos.abriu(chat)
+
+    def zap_mandado(self, chat: str, texto: str) -> None:
+        """A NOVA mandou no WhatsApp (pela voz ou pela caixinha): se o pop-up dessa
+        conversa está aberto, a resposta se digita nele, vai, e o pop-up fecha."""
+        if self.avisos is None or self.agente.whatsapp is None:
+            return
+        w = self.agente.whatsapp
+        aberto = next((c for c in list(self.avisos.abertos) if w.pessoa(c) == w.pessoa(chat)), None)
+        if aberto is None:
+            return
+        try:
+            msgs = w.conversa(aberto, 6)
+        except Exception:
+            msgs = []
+        # O que acabou de ir já está no banco: tira, pra ele aparecer se digitando.
+        if msgs and msgs[-1][3] and msgs[-1][2].strip() == texto.strip():
+            msgs = msgs[:-1]
+        self._abrir_zap(aberto, w.nome_de(aberto), msgs, resposta=texto, ja_vistas=len(msgs[-6:]))
+        ident = _id_do_zap(aberto)
+        threading.Timer(3.0 + len(texto) * 0.04, lambda: self.emissor.emitir("palco", acao="fechar", id=ident)).start()
+
+    def escrever_no_zap(self, chat: str, texto: str) -> None:
+        """O Léo escreveu na caixinha do pop-up: ele escreveu = ele mandou."""
+        w = self.agente.whatsapp
+        if w is None:
+            return
+        ok, erro = w.enviar(chat, texto)
+        self.registrador.registrar_estado("whatsapp_pela_caixinha", ok=ok, erro=erro)
+        if ok:
+            # Conta como da NOVA (senão a triagem acharia que ele respondeu pelo celular).
+            self.agente.enviados_whats = (self.agente.enviados_whats
+                                          + [(w.pessoa(chat), dt.datetime.now(), texto)])[-50:]
+            self.zap_mandado(chat, texto)
+        else:
+            self._falar("Não consegui mandar.", acao="whatsapp:erro")
 
     # -- texto digitado (Etapa 6) ------------------------------------------
 
@@ -1492,6 +1558,23 @@ class Ciclo:
     # -- o modo foco (etapa 4 do tchan, 11/11/2026) ---------------------------
     # Fica quieta: o WhatsApp vai pro resumo (como no modo jogo), recados e
     # alertas esperam, e o celular não notifica. O "hey Jarvis" continua.
+
+    def fazendo_agora(self) -> dict:
+        """Pra triagem do WhatsApp saber se vale interromper."""
+        partes = []
+        if self.jogo:
+            partes.append(f"jogando {self.jogo}")
+        if self.gravando:
+            partes.append("gravando vídeo")
+        if self.em_foco():
+            partes.append("em MODO FOCO (só urgente)")
+        try:
+            from jarvis.nucleo import tela
+            if tela.bloqueada():
+                partes.append("longe do PC (tela bloqueada)")
+        except Exception:
+            pass
+        return {"fazendo": ", ".join(partes) or "no PC"}
 
     def em_foco(self) -> bool:
         agora = time.monotonic()
@@ -1680,13 +1763,24 @@ class Ciclo:
                 ("Faz o push agora (o Léo apertou o botão Push: já está aprovado). Conta em uma frase.")
             self._responder(texto, origem="texto")
             return
+        if pedido.tipo == "whats_escrever":
+            dados = json.loads(pedido.valor)
+            threading.Thread(target=self.escrever_no_zap, args=(dados["chat"], dados["texto"]), daemon=True).start()
+            return
+        if pedido.tipo == "entrar_ajudante":
+            # 13/11: o Modo Voz é o principal: a janela sumiu = ela está na tela dele.
+            if not self.agente.no_ajudante:
+                self.agente.no_ajudante = True
+                self.agente.nota_ajudante = "a janela fechou: o Modo Voz está LIGADO (barra + palco na tela dele)"
+            return
         if pedido.tipo == "sair_ajudante":
-            # O ✕ da barra: a janela já voltou sozinha; o cérebro sai do esforço baixo.
+            # A janela abriu (ou o ✕ da barra).
             from jarvis import ajudante as _aj
-            self.agente.no_ajudante = False
-            # 13/11: sem isso ela achava que ainda estava no modo e não religava a barra.
-            self.agente.nota_ajudante = ("o Léo FECHOU o Modo Ajudante pelo ✕ da barra: está DESLIGADO "
-                                         "(se ele pedir de novo, ligue com modo_ajudante)")
+            if self.agente.no_ajudante:
+                self.agente.no_ajudante = False
+                # 13/11: sem isso ela achava que ainda estava no modo e não religava a barra.
+                self.agente.nota_ajudante = ("o Léo abriu a janela: o Modo Voz está DESLIGADO "
+                                             "(se ele pedir, ligue com modo_ajudante)")
             if _aj.PAUSA.is_set():
                 self._pausar(False)
             return
@@ -2157,6 +2251,16 @@ def conversar(cfg: config.Config) -> int:
                 f"  áudio wake       {registrador.dir_audio_wake}/"
                 f"  (teto {cfg.log.max_audios_wake})"
             )
+            # A triagem do WhatsApp (13/11/2026): o Sonnet lê a conversa e decide se chama.
+            triagem_ciclo: list = []
+            triagem_whats = None
+            if agente.whatsapp is not None:
+                from jarvis.agente.triagem import Triagem, pensar_com_sonnet
+                triagem_whats = Triagem(agente.whatsapp, estado=lambda: triagem_ciclo[0].fazendo_agora() if triagem_ciclo else {},
+                                        pensar=pensar_com_sonnet(agente.binario),
+                                        enviados=lambda: agente.enviados_whats,
+                                        persona=lambda: getattr(agente, "persona", "jarvis"))
+                triagem_whats.start()
             ciclo = Ciclo(
                 cfg,
                 detector_vad=detector_vad,
@@ -2170,8 +2274,9 @@ def conversar(cfg: config.Config) -> int:
                 dispositivo_saida=indice_saida,
                 emissor=emissor,
                 avisos=AvisosWhatsApp(agente.whatsapp, cfg.persona, cfg.whatsapp.ler_conteudo,
-                                      lambda: agente.enviados_whats),
+                                      lambda: agente.enviados_whats, triagem=triagem_whats),
             )
+            triagem_ciclo.append(ciclo)
             if ponte is not None:
                 ciclo.avisar_cliente = ponte.avisar
                 ciclo.pediu_parar = ponte.consumir_parar

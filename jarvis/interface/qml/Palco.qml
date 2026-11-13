@@ -27,12 +27,15 @@ Window {
     property int quantas: 0
     signal mudou(int quantas)
     signal fecharPedido()
+    // O Léo escreveu na caixinha do pop-up do WhatsApp e deu Enter.
+    signal escreveuZap(string chat, string texto)
+    property var zap: null
 
     readonly property string cabecalho: "import QtQuick\nimport QtQuick.Shapes\nimport \""
         + Qt.resolvedUrl("palco") + "\"\n"
 
     // Mostra (ou troca, se o id já existe) um pedaço de QML. Devolve "" ou o erro.
-    function mostrar(id, qml, onde) {
+    function mostrar(id, qml, onde, chat) {
         var velho = cenas[id]
         var embrulho
         try {
@@ -47,7 +50,9 @@ Window {
             })
             return msgs.length ? msgs.join("\n") : String(e)
         }
-        if (velho) velho.sair()
+        // Mesmo id no mesmo lugar: troca na hora (o pop-up do WhatsApp se atualiza sem piscar).
+        if (velho) { if (velho.onde === embrulho.onde) velho.destroy(); else velho.sair() }
+        embrulho.chat = chat || ""
         cenas[id] = embrulho
         recontar()
         palco.visible = true
@@ -65,12 +70,49 @@ Window {
     function recontar() {
         var n = 0; for (var k in cenas) n++
         quantas = n; mudou(n)
+        // o pop-up do WhatsApp aberto (o último), pra caixinha de digitar
+        var z = null; for (var j in cenas) if (cenas[j].chat) z = cenas[j]
+        zap = z
         if (n === 0) esconder.restart()
     }
     function lista() { var l = []; for (var k in cenas) l.push(k + " (" + cenas[k].onde + ")"); return l }
     Timer { id: esconder; interval: 700; onTriggered: if (palco.quantas === 0) palco.visible = false }
 
     Item { id: area; anchors.fill: parent }
+
+    // A caixinha de digitar do pop-up do WhatsApp: janela própria (o palco não pega
+    // clique nem teclado), bem em cima da barra "Responder…" da Conversa.
+    Window {
+        id: campoZap
+        transientParent: null
+        visible: palco.visible && palco.zap !== null && palco.zap.opacity > 0.5
+        x: palco.zap ? palco.x + palco.zap.x + 14 : 0
+        y: palco.zap ? palco.y + palco.zap.y + palco.zap.height - 56 : 0
+        width: palco.zap ? palco.zap.width - 28 - 44 : 10; height: 42
+        color: "transparent"
+        flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+        onVisibleChanged: entrada.text = ""
+        Rectangle {
+            anchors.fill: parent; radius: 21
+            color: entrada.activeFocus ? "#202c33" : "transparent"
+            TextInput {
+                id: entrada
+                x: 18; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
+                color: "#e9edef"; font.family: Estilo.familia; font.pixelSize: 15; clip: true
+                selectByMouse: true
+                Keys.onReturnPressed: enviar()
+                Keys.onEnterPressed: enviar()
+                Keys.onEscapePressed: { text = ""; focus = false }
+                function enviar() {
+                    var t = text.trim()
+                    if (t !== "" && palco.zap) palco.escreveuZap(palco.zap.chat, t)
+                    text = ""
+                }
+            }
+            MouseArea { anchors.fill: parent; visible: !entrada.activeFocus; cursorShape: Qt.IBeamCursor
+                        onClicked: { campoZap.requestActivate(); entrada.forceActiveFocus() } }
+        }
+    }
 
     // O ✕ pra ele fechar tudo com o mouse (o palco não pega clique: janelinha própria).
     Window {
@@ -99,6 +141,7 @@ Window {
             property string onde: "centro"
             property string nome: ""
             property var filho: null
+            property string chat: ""
             property alias dentro: dentro
             readonly property real w: filho ? (filho.width || filho.implicitWidth) : 0
             readonly property real h: filho ? (filho.height || filho.implicitHeight) : 0
@@ -120,7 +163,11 @@ Window {
                : onde === "canto" ? 30 + ordemCanto * 110
                : onde === "baixo" ? util - h - 10
                : Math.max(40, (util - h) / 2)
-            Behavior on y { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+            // Só anima mudança de lugar DEPOIS de assentar (13/11: no teste o pop-up nascia
+            // lá em cima e escorregava pro meio enquanto o tamanho dele era calculado).
+            property bool assentou: false
+            Timer { interval: 250; running: true; onTriggered: m.assentou = true }
+            Behavior on y { enabled: m.assentou; NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
             Item { id: dentro; anchors.fill: parent }
             function sair() { saindo.start() }
             ParallelAnimation {

@@ -287,7 +287,9 @@ class Servidor:
         elif tipo in ("voce_disse", "jarvis_disse", "mostrar"):
             # Guardado ANTES de qualquer saída antecipada: o histórico existe
             # justamente para o tempo em que não havia ninguém conectado.
-            self._guardar_fala(evento)
+            # 13/11: aviso de WhatsApp não é fala da conversa (vai pro palco).
+            if not str(evento.get("acao") or "").startswith("whatsapp"):
+                self._guardar_fala(evento)
         if not self._clientes:
             return
         dados = protocolo.codificar(evento)
@@ -581,6 +583,8 @@ class Servidor:
             threading.Thread(target=montar, daemon=True, name="feitos").start()
         elif tipo in ("desfazer", "desfazer_git"):
             self._pedidos.put(Pedido(tipo, json.dumps(dados), cliente.id, cliente.quer_voz))
+        elif tipo == "whats_escrever":
+            self._pedidos.put(Pedido(tipo, json.dumps(dados), cliente.id, cliente.quer_voz))
         elif tipo == "palco_resultado":
             # A janela desenhou (ou não) o que a ferramenta palco mandou: quem espera
             # é a thread da ferramenta, então responde direto, sem passar pelo laço.
@@ -589,6 +593,9 @@ class Servidor:
         elif tipo in ("code", "git", "novo_projeto"):
             valor = dados.get("caminho", "") if tipo == "code" else dados["nome"] if tipo == "novo_projeto" else dados["acao"]
             self._pedidos.put(Pedido(tipo, valor, cliente.id, cliente.quer_voz))
+        elif tipo in ("pausar", "sair_ajudante", "entrar_ajudante"):
+            # 13/11: o ❚❚ e o ✕ da barra nunca chegavam no laço (faltava este repasse).
+            self._pedidos.put(Pedido(tipo, "", cliente.id, cliente.quer_voz))
         elif tipo in ("nova", "continuar", "cerebro", "parar", "som", "ajustes"):
             if tipo == "parar":
                 self._botao_parar.set()

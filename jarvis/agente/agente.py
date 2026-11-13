@@ -482,7 +482,9 @@ class Agente:
         """13/11: no teste real, em esforço máximo ela levava ~10 s pensando a cada
         passo do cursor. Clicar e digitar não precisam de raciocínio fundo: no Modo
         Ajudante é "low"; ao sair volta pro que o Léo escolheu (reabre a mesma conversa)."""
-        return "low" if self.no_ajudante else self.cerebro["esforco"]
+        # 13/11 (2º): o Modo Voz virou o modo principal (liga toda vez que a janela some):
+        # trocar o esforço a cada abre-e-fecha reconectaria a conversa. Vale o que ele escolheu.
+        return self.cerebro["esforco"]
 
     def _cor_do_cursor(self) -> str:
         """O cursor do Modo Ajudante na cor de quem está falando (Friday rosa, Jarvis azul)."""
@@ -666,7 +668,7 @@ class Agente:
             modo += ", " + self.nota_ajudante
             self.nota_ajudante = ""
         if self.no_ajudante:
-            modo += (", MODO AJUDANTE LIGADO: o que for no PC (abrir programa, site, música, pasta) "
+            modo += (", MODO VOZ LIGADO: o que for no PC (abrir programa, site, música, pasta) "
                      "é com tela_olhar/tela_fazer e o TEU cursor, clicando como uma pessoa; nada de "
                      "comando pra abrir coisa; o que for pra ele VER vai pro palco, nunca pra janela")
         # As rotinas (13/11/2026): se a fala bate com o nome de uma, o cabeçalho aponta o arquivo.
@@ -1199,7 +1201,7 @@ class Agente:
         if terminal and self.no_ajudante and _ABRE_COISA.search(comando):
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                "permissionDecisionReason": "Modo Ajudante ligado: o Léo quer VER você fazer. Abra pela "
+                "permissionDecisionReason": "Modo Voz ligado: o Léo quer VER você fazer. Abra pela "
                                             "tela com tela_olhar/tela_fazer e o teu cursor (clique no ícone, "
                                             "na barra de endereço, pesquise), nunca por comando."}}
         if terminal and travas.mexe_na_tela(comando):
@@ -1288,3 +1290,4 @@ class Agente:
                 f.write(linha + "\n")
             self.saidas.put(Saida("mostrar", linha, titulo="Mensagem mandada por outra voz"))
         self.enviados_whats = (self.enviados_whats + [(pessoa, dt.datetime.now(), texto)])[-50:]
+        self.saidas.put(Saida("zap_mandado", json.dumps({"jid": jid, "texto": texto}, ensure_ascii=False)))

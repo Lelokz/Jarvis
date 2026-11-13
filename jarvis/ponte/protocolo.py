@@ -23,7 +23,8 @@ ASSISTENTE -> CLIENTES
     {"ev":"ajudante", "ligado": true}
         (12/11/2026) O Modo Ajudante ligou/desligou: a janela vira a barrinha.
     {"ev":"ajudante_pausa", "pausado": true}
-    {"ev":"palco", "acao":"mostrar|fechar", "id":"...", "onde":"...", "qml":"...", "chave":"..."}
+    {"ev":"palco", "acao":"mostrar|fechar", "id":"...", "onde":"...", "qml":"...", "chave":"...", "chat":"<jid do pop-up do WhatsApp>"}
+      {"pedir":"whats_escrever", "chat":"<jid>", "texto":"..."}  (o Léo escreveu no pop-up)
       (o palco do Ajudante, 13/11/2026; a janela responde {"pedir":"palco_resultado", "chave", "erro"})
         A pausa do Modo Ajudante ligou/desligou (a barra mostra "Pausado").
     {"ev":"fala_nivel", "v":0.31}
@@ -144,7 +145,8 @@ CLIENTES -> ASSISTENTE
              (um, dois ou os três)
          {"pedir":"parar"}                -> interrompe a tarefa (o botão Parar)
          {"pedir":"pausar"}               -> pausa/continua sem cancelar (o ❚❚ do Modo Ajudante)
-         {"pedir":"sair_ajudante"}        -> o ✕ da barra: sai do Modo Ajudante
+         {"pedir":"sair_ajudante"}        -> a janela abriu (ou o ✕ da barra): sai do Modo Voz
+         {"pedir":"entrar_ajudante"}      -> a janela sumiu (minimizou/bandeja): entra no Modo Voz
          {"pedir":"renomear", "id":"...", "titulo":"..."} -> "conversas"
          {"pedir":"apagar", "id":"..."}   -> manda para a lixeira; "conversas"
          {"pedir":"fixar", "id":"...", "fixar":bool} -> no topo da lista; "conversas"
@@ -212,7 +214,7 @@ PUBLICOS = frozenset({"sessao", "estado", "nivel", "fala_trecho", "fala_nivel", 
                       "alteracoes", "desfeito", "terminal", "plano", "contexto"})
 ESTADOS = ("dormindo", "ouvindo", "escutando", "pensando", "falando")
 PEDIDOS = frozenset({"ola", "falar", "memoria", "ouvir",
-                     "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante", "palco_resultado",
+                     "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante", "entrar_ajudante", "palco_resultado", "whats_escrever",
                      "renomear", "apagar", "som", "ajustes", "fixar",
                      "memorias", "ler_memoria", "salvar_memoria", "conexao",
                      "projetos", "code", "mudancas", "git", "novo_projeto",
@@ -263,12 +265,18 @@ def ler_pedido(linha: bytes) -> tuple[str, dict[str, Any]]:
             raise ErroDeProtocolo(f"texto com mais de {MAX_TEXTO} caracteres")
         return tipo, {"texto": texto, "anexos": _anexos(objeto), "mudo": _mudo(objeto)}
 
+    if tipo == "whats_escrever":
+        chat, texto = objeto.get("chat"), objeto.get("texto")
+        if not isinstance(chat, str) or not re.fullmatch(r"[\w.:-]+@(s\.whatsapp\.net|lid|g\.us)", chat) \
+                or not isinstance(texto, str) or not texto.strip() or len(texto) > 4000:
+            raise ErroDeProtocolo("'whats_escrever' sem conversa ou texto")
+        return tipo, {"chat": chat, "texto": texto.strip()}
     if tipo == "palco_resultado":
         chave, erro = objeto.get("chave"), objeto.get("erro", "")
         if not isinstance(chave, str) or not chave or len(chave) > 64 or not isinstance(erro, str):
             raise ErroDeProtocolo("'palco_resultado' sem chave")
         return tipo, {"chave": chave, "erro": erro[:4000]}
-    if tipo in ("memoria", "conversas", "nova", "parar", "pausar", "sair_ajudante", "memorias", "projetos", "estatisticas", "agendados", "feitos"):
+    if tipo in ("memoria", "conversas", "nova", "parar", "pausar", "sair_ajudante", "entrar_ajudante", "memorias", "projetos", "estatisticas", "agendados", "feitos"):
         return tipo, {}
 
     # O modo code (10/11/2026): entrar num projeto ("" = sair), ver as mudanças

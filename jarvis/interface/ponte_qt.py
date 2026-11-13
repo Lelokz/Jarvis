@@ -326,6 +326,16 @@ class PonteQt(QObject):
         """O palco desenhou (erro "") ou não: a ferramenta dela está esperando."""
         return self._pedir({"pedir": "palco_resultado", "chave": chave, "erro": erro})
 
+    @Slot(str, str, result=bool)
+    def whatsEscrever(self, chat: str, texto: str) -> bool:
+        """O Léo escreveu na caixinha do pop-up do WhatsApp: a NOVA manda."""
+        return self._pedir({"pedir": "whats_escrever", "chat": chat, "texto": texto})
+
+    @Slot(result=bool)
+    def entrarAjudante(self) -> bool:
+        """A janela sumiu (minimizou, foi pra bandeja): o Modo NOVA liga."""
+        return self._pedir({"pedir": "entrar_ajudante"})
+
     @Slot(result=bool)
     def sairAjudante(self) -> bool:
         """O ✕ da barra do Modo Ajudante: avisa o cérebro (volta o esforço dele)."""
@@ -399,7 +409,7 @@ class PonteQt(QObject):
         elif tipo == "ajudante_pausa":
             self.pausaMudou.emit(bool(ev.get("pausado")))
         elif tipo == "palco":
-            self.palcoPedido.emit({k: str(ev.get(k, "")) for k in ("acao", "id", "onde", "qml", "chave")})
+            self.palcoPedido.emit({k: str(ev.get(k, "")) for k in ("acao", "id", "onde", "qml", "chave", "chat")})
         elif tipo == "voce_disse":
             self.voceDisse.emit(str(ev.get("texto", "")), str(ev.get("origem", "")))
         elif tipo == "jarvis_disse":
