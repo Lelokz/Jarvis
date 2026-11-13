@@ -581,6 +581,11 @@ class Servidor:
             threading.Thread(target=montar, daemon=True, name="feitos").start()
         elif tipo in ("desfazer", "desfazer_git"):
             self._pedidos.put(Pedido(tipo, json.dumps(dados), cliente.id, cliente.quer_voz))
+        elif tipo == "palco_resultado":
+            # A janela desenhou (ou não) o que a ferramenta palco mandou: quem espera
+            # é a thread da ferramenta, então responde direto, sem passar pelo laço.
+            from jarvis import palco
+            palco.chegou(dados["chave"], dados["erro"])
         elif tipo in ("code", "git", "novo_projeto"):
             valor = dados.get("caminho", "") if tipo == "code" else dados["nome"] if tipo == "novo_projeto" else dados["acao"]
             self._pedidos.put(Pedido(tipo, valor, cliente.id, cliente.quer_voz))

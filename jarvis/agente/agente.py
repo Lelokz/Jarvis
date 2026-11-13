@@ -412,7 +412,7 @@ class Agente:
 
     def _opcoes(self, retomar: str | None) -> ClaudeAgentOptions:
         servidor = ferramentas.criar_servidor(
-            mostrar=lambda titulo, texto: self.saidas.put(Saida("mostrar", texto, titulo)),
+            mostrar=self._mostrar,
             whatsapp=self.whatsapp,
             falas_do_pedido=lambda: list(self._falas),
             ao_mandar=self._mandou_whats,
@@ -421,6 +421,7 @@ class Agente:
             pedir_desbloqueio=self._pedir_desbloqueio,
             cor_do_cursor=self._cor_do_cursor,
             ajudante=self._ajudante,
+            palco=self._palco,
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()
@@ -456,6 +457,21 @@ class Agente:
             # celular ("JSON message exceeded maximum buffer size", 20/10/2026).
             max_buffer_size=64 * 1024 * 1024,
         )
+
+    def _mostrar(self, titulo: str, texto: str) -> None:
+        """13/11: no Modo Ajudante a janela está escondida; o que ia pra ela vai pro palco."""
+        if self.no_ajudante:
+            from jarvis import palco
+            self._palco({"acao": "mostrar", "id": "mostrar", "onde": "esquerda", "qml": palco.nota(titulo, texto)})
+        else:
+            self.saidas.put(Saida("mostrar", texto, titulo))
+
+    def _palco(self, pedido: dict) -> str:
+        """A ferramenta palco: a janela desenha e responde (jarvis/palco.py)."""
+        from jarvis import palco
+        chave = palco.nova_chave() if pedido.get("acao") == "mostrar" else ""
+        self.saidas.put(Saida("palco", json.dumps(pedido | {"chave": chave}, ensure_ascii=False)))
+        return chave
 
     def _ajudante(self, ligar: bool) -> None:
         """A ferramenta modo_ajudante: troca a janela pela barrinha (ou volta)."""
@@ -652,7 +668,7 @@ class Agente:
         if self.no_ajudante:
             modo += (", MODO AJUDANTE LIGADO: o que for no PC (abrir programa, site, música, pasta) "
                      "é com tela_olhar/tela_fazer e o TEU cursor, clicando como uma pessoa; nada de "
-                     "comando pra abrir coisa")
+                     "comando pra abrir coisa; o que for pra ele VER vai pro palco, nunca pra janela")
         # As rotinas (13/11/2026): se a fala bate com o nome de uma, o cabeçalho aponta o arquivo.
         from jarvis import memorias
         rotina = memorias.rotina_chamada(texto)

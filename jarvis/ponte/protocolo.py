@@ -23,6 +23,8 @@ ASSISTENTE -> CLIENTES
     {"ev":"ajudante", "ligado": true}
         (12/11/2026) O Modo Ajudante ligou/desligou: a janela vira a barrinha.
     {"ev":"ajudante_pausa", "pausado": true}
+    {"ev":"palco", "acao":"mostrar|fechar", "id":"...", "onde":"...", "qml":"...", "chave":"..."}
+      (o palco do Ajudante, 13/11/2026; a janela responde {"pedir":"palco_resultado", "chave", "erro"})
         A pausa do Modo Ajudante ligou/desligou (a barra mostra "Pausado").
     {"ev":"fala_nivel", "v":0.31}
         O volume da voz dela tocando no PC, a cada 0,1 s. Descartável.
@@ -202,7 +204,7 @@ VERSAO = 3
 
 # O que sai do assistente para os clientes. O resto que o Ciclo emite
 # (acordou, dormiu, janela, tempos...) é para o terminal e fica em casa.
-PUBLICOS = frozenset({"sessao", "estado", "nivel", "fala_trecho", "fala_nivel", "ajudante", "ajudante_pausa", "voce_disse", "jarvis_disse", "aviso",
+PUBLICOS = frozenset({"sessao", "estado", "nivel", "fala_trecho", "fala_nivel", "ajudante", "ajudante_pausa", "palco", "voce_disse", "jarvis_disse", "aviso",
                       "mostrar", "atividade", "voz", "cerebro", "conversa_atual", "uso",
                       "escrevendo", "som", "ajustes", "desbloqueio",
                       "aprovacao", "notificacao", "projetos", "mudancas",
@@ -210,7 +212,7 @@ PUBLICOS = frozenset({"sessao", "estado", "nivel", "fala_trecho", "fala_nivel", 
                       "alteracoes", "desfeito", "terminal", "plano", "contexto"})
 ESTADOS = ("dormindo", "ouvindo", "escutando", "pensando", "falando")
 PEDIDOS = frozenset({"ola", "falar", "memoria", "ouvir",
-                     "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante",
+                     "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante", "palco_resultado",
                      "renomear", "apagar", "som", "ajustes", "fixar",
                      "memorias", "ler_memoria", "salvar_memoria", "conexao",
                      "projetos", "code", "mudancas", "git", "novo_projeto",
@@ -261,6 +263,11 @@ def ler_pedido(linha: bytes) -> tuple[str, dict[str, Any]]:
             raise ErroDeProtocolo(f"texto com mais de {MAX_TEXTO} caracteres")
         return tipo, {"texto": texto, "anexos": _anexos(objeto), "mudo": _mudo(objeto)}
 
+    if tipo == "palco_resultado":
+        chave, erro = objeto.get("chave"), objeto.get("erro", "")
+        if not isinstance(chave, str) or not chave or len(chave) > 64 or not isinstance(erro, str):
+            raise ErroDeProtocolo("'palco_resultado' sem chave")
+        return tipo, {"chave": chave, "erro": erro[:4000]}
     if tipo in ("memoria", "conversas", "nova", "parar", "pausar", "sair_ajudante", "memorias", "projetos", "estatisticas", "agendados", "feitos"):
         return tipo, {}
 

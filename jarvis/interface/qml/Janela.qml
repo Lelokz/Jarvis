@@ -83,7 +83,7 @@ Window {
     property string corPersona: ""
     // O Modo Ajudante (12/11/2026): a janela grande sai da frente e vira a barrinha embaixo.
     property bool modoAjudante: false
-    function sairDoAjudante() { modoAjudante = false; barraAjudante.visible = false; janela.showMaximized(); janela.raise(); janela.requestActivate() }
+    function sairDoAjudante() { modoAjudante = false; barraAjudante.visible = false; palco.fechar("tudo"); janela.showMaximized(); janela.raise(); janela.requestActivate() }
     property string textoPensando: "Pensando…"
     property real usoCinco: -1
     property real voltaCinco: 0
@@ -1428,6 +1428,22 @@ Window {
         corPersona: tema.persona
         nomePersona: janela.persona === "friday" ? "FRIDAY" : "JARVIS"
         onFechar: { janela.sairDoAjudante(); if (typeof ponte !== "undefined") ponte.sairAjudante() }
+    }
+    // O palco (13/11/2026): o que ela desenha na tela do Léo no Modo Ajudante.
+    Palco {
+        id: palco
+        objectName: "palco"
+        cor: tema.persona
+        onFecharPedido: palco.fechar("tudo")
+    }
+    Connections {
+        target: typeof ponte !== "undefined" ? ponte : null
+        ignoreUnknownSignals: true
+        function onPalcoPedido(p) {
+            if (p.acao === "fechar") { palco.fechar(p.id); return }
+            var erro = palco.mostrar(p.id, p.qml, p.onde)
+            ponte.palcoResultado(p.chave, erro)
+        }
     }
     Connections {
         target: typeof ponte !== "undefined" ? ponte : null

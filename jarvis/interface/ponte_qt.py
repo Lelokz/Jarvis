@@ -38,6 +38,7 @@ class PonteQt(QObject):
     falaNivel = Signal(float)              # o volume da voz dela tocando (a cada 0,1 s)
     ajudanteMudou = Signal(bool)           # o Modo Ajudante ligou/desligou
     pausaMudou = Signal(bool)              # a pausa do Modo Ajudante
+    palcoPedido = Signal("QVariant")       # o palco do Ajudante: {acao, id, onde, qml, chave}
     voceDisse = Signal(str, str)           # texto, origem
     jarvisDisse = Signal(str, str, bool, list)   # texto, ação, perguntando, opções
     conexaoMudou = Signal(bool)
@@ -320,6 +321,11 @@ class PonteQt(QObject):
         """O ❚❚ da barra do Modo Ajudante: pausa ou continua, sem cancelar."""
         return self._pedir({"pedir": "pausar"})
 
+    @Slot(str, str, result=bool)
+    def palcoResultado(self, chave: str, erro: str) -> bool:
+        """O palco desenhou (erro "") ou não: a ferramenta dela está esperando."""
+        return self._pedir({"pedir": "palco_resultado", "chave": chave, "erro": erro})
+
     @Slot(result=bool)
     def sairAjudante(self) -> bool:
         """O ✕ da barra do Modo Ajudante: avisa o cérebro (volta o esforço dele)."""
@@ -392,6 +398,8 @@ class PonteQt(QObject):
             self.ajudanteMudou.emit(bool(ev.get("ligado")))
         elif tipo == "ajudante_pausa":
             self.pausaMudou.emit(bool(ev.get("pausado")))
+        elif tipo == "palco":
+            self.palcoPedido.emit({k: str(ev.get(k, "")) for k in ("acao", "id", "onde", "qml", "chave")})
         elif tipo == "voce_disse":
             self.voceDisse.emit(str(ev.get("texto", "")), str(ev.get("origem", "")))
         elif tipo == "jarvis_disse":

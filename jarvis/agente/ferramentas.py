@@ -44,7 +44,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                    bloquear_pc: Callable[[], str] | None = None,
                    pedir_desbloqueio: Callable[[], str] | None = None,
                    cor_do_cursor: Callable[[], str] | None = None,
-                   ajudante: Callable[[bool], None] | None = None):
+                   ajudante: Callable[[bool], None] | None = None,
+                   palco: Callable[[dict], str] | None = None):
     """`falas_do_pedido()` devolve o que o Léo falou desde que a tarefa começou.
     `chamar_o_opus(motivo)`: passa o pedido do modelo rápido para o forte."""
 
@@ -189,6 +190,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
             ajudante(bool(args.get("ligar", True)))
             return _texto("Modo Ajudante " + ("ligado: a barra está na tela." if args.get("ligar", True) else "desligado."))
         ferramentas.append(_ajudante)
+    if palco is not None:
+        ferramentas.append(_ferramenta_palco(palco))
     return create_sdk_mcp_server("jarvis", tools=ferramentas)
 
 
@@ -250,3 +253,58 @@ def _ferramentas_da_tela(cor_do_cursor) -> list:
             return _texto(f"As ações pararam: {e}", True)
 
     return [_olhar, _fazer]
+
+
+# O palco (13/11/2026): ela DESENHA na tela do Léo o que quer mostrar, em QML
+# escrito na hora. Pedido dele: dinâmico, "umas 1000 coisas", nada de cartão fixo.
+PECAS_DO_PALCO = """PEÇAS PRONTAS (todas animadas; misture, ponha várias juntas num Row/Column, ou faça do zero com Rectangle/Text/Image/Canvas/animações do QtQuick). Imagem por URL da internet funciona (Image { source: "https://..." }). `Estilo.cor` = a cor da persona; Estilo.reais(v) formata R$.
+- Comparacao { titulo; produtos: [{nome, foto, preco, precoAntigo, loja, nota (0-5), avaliacoes, entrega, pontos: ["texto" ou {texto, bom: true/false}], selo}]; vencedor: índice (acende em ouro); selo: "Melhor custo-benefício" }
+- Produto { mesmos campos de um produto; vencedor: bool; largura }
+- Tabela { titulo; colunas: ["A","B"]; linhas: [{nome, valores: [...], melhor: "maior"|"menor"|""}] } (a melhor célula acende)
+- Grafico { titulo; tipo: "linha"|"barras"; pontos: [{rotulo, valor}]; unidade: "R$"|"%"|...; marca: valor (linha tracejada); rotuloMarca; largura; altura }
+- Ranking { titulo; itens: [{nome, valor, detalhe}]; maiorPrimeiro: bool; unidade } (se reordena animado)
+- Numero { valor; unidade; rotulo; detalhe; cor } (conta até o valor, grande)
+- Conversa { contato; foto; mensagens: [{de: "eu"|"ela", texto, hora}] } (WhatsApp, balões chegando)
+- Checklist { titulo; passos: ["..."]; feitos: N } (mande de novo com o MESMO id e feitos maior pra marcar os próximos)
+- LinhaDoTempo { titulo; itens: [{quando, texto}] }
+- Galeria { fotos: [urls]; legendas: [...]; troca: ms }
+- Nota { titulo; icone: emoji; texto: markdown (listas, **negrito**, tabela simples); largura }
+- Titulo { texto; sub; tamanho }
+- Feito { texto; detalhe; icone; cor; dura: ms } (aviso de coisa feita fora da tela; use onde "canto")
+- Destaque { alvoX; alvoY; texto } (anel pulsando apontando um ponto da TELA, coordenadas da tela_olhar; use onde "livre")
+- Vidro { } (o fundo de vidro das peças, pra montar a sua) e Entrada { atraso } (faz o filho entrar com mola)"""
+
+
+def _ferramenta_palco(palco):
+    import asyncio
+    from jarvis import palco as _palco
+
+    @tool("palco",
+          "Mostra coisas NA TELA do Léo, por cima de tudo (o PALCO), desenhadas por você em QML na hora. "
+          "No Modo Ajudante é o ÚNICO jeito de mostrar algo (a janela está escondida: nunca diga 'olha na "
+          "janela'). Use pra comparar produtos, mostrar preço, tabela, gráfico, conversa, passos da tarefa, "
+          "resumo, apontar um lugar da tela, avisar que fez algo. Seja DINÂMICA: escolha a forma que combina "
+          "com o pedido, combine peças, invente. Fale só o resumo; o detalhe fica no palco. "
+          "`acao`: \"mostrar\" (com `id`, `qml` e `onde`) ou \"fechar\" (`id`, ou \"tudo\"). Mesmo id = troca. "
+          "`onde`: centro | esquerda | direita | topo | baixo | canto (avisos, um embaixo do outro) | livre "
+          "(o QML se posiciona na tela inteira 1920x1080). `qml`: UM objeto QML (sem import), ex.: "
+          "Comparacao { titulo: \"...\"; produtos: [...] }. Deu erro de QML: volta o erro; corrija e mande de novo. "
+          "Feche o que não serve mais (ele pede 'fecha isso'). " + PECAS_DO_PALCO,
+          {"acao": str, "id": str, "onde": str, "qml": str})
+    async def _palco_tool(args):
+        acao = str(args.get("acao") or "mostrar")
+        ident = str(args.get("id") or "x")[:40]
+        if acao == "fechar":
+            palco({"acao": "fechar", "id": ident})
+            return _texto("Fechado.")
+        qml = str(args.get("qml") or "").strip()
+        if not qml:
+            return _texto("Faltou o `qml`.", True)
+        chave = palco({"acao": "mostrar", "id": ident, "onde": str(args.get("onde") or "centro"), "qml": qml})
+        erro = await asyncio.to_thread(_palco.esperar, chave)
+        if erro is None:
+            return _texto("O palco não respondeu (a janela da NOVA pode estar fechada). Fale o resultado.", True)
+        if erro:
+            return _texto("Erro no QML, nada apareceu. Corrija e mande de novo:\n" + erro, True)
+        return _texto(f"Na tela ({ident}).")
+    return _palco_tool

@@ -1118,6 +1118,8 @@ class Ciclo:
         elif s.tipo == "mostrar":
             self.registrador.registrar_estado("mostrar", titulo=s.titulo, texto=s.texto)
             self.emissor.emitir("mostrar", titulo=s.titulo, texto=s.texto)
+        elif s.tipo == "palco":          # o palco do Ajudante (13/11/2026): a janela desenha
+            self.emissor.emitir("palco", **json.loads(s.texto))
         elif s.tipo == "ajudante":       # o Modo Ajudante: a janela vira a barrinha (12/11/2026)
             self.emissor.emitir("ajudante", ligado=s.texto == "ligar")
         elif s.tipo == "falar":
