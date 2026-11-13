@@ -60,6 +60,24 @@ class Contato:
 _INDIVIDUAL = ("@s.whatsapp.net", "@lid")
 
 
+# O contato de TESTE (13/11/2026): pro Léo ver o caminho inteiro do aviso (Sonnet lê,
+# ela chama, pop-up, resposta) sem ninguém mandar mensagem. A conversa fica só na
+# memória e o que ela "manda" pra ele NUNCA sai pro WhatsApp.
+TESTE_JID = "0000teste@s.whatsapp.net"
+TESTE_ARQUIVO = Path.home() / ".local/share/jarvis/whats-teste.json"
+_teste: list[tuple[dt.datetime, str, bool]] = []   # (quando, texto, eu)
+
+
+def _e_teste(jid: str) -> bool:
+    return jid.split("@")[0] == TESTE_JID.split("@")[0]
+
+
+def chegou_teste(texto: str) -> "Mensagem":
+    agora = dt.datetime.now()
+    _teste.append((agora, texto, False))
+    return Mensagem(TESTE_JID, "Teste", texto, agora, False)
+
+
 def _conversa_que_avisa(jid: str, grupos: bool) -> bool:
     return jid.endswith(_INDIVIDUAL) or (grupos and jid.endswith("@g.us"))
 
@@ -129,6 +147,8 @@ class WhatsApp:
         return lid_pn, pn_nome, lid_nome
 
     def nome_de(self, jid: str, nome_do_chat: str | None = None) -> str:
+        if _e_teste(jid):
+            return "Teste"
         lid_pn, pn_nome, lid_nome = self._nomes()
         usuario, _, servidor = jid.partition("@")
         if servidor == "lid":
@@ -160,6 +180,8 @@ class WhatsApp:
         return lid_pn.get(usuario, usuario) if servidor == "lid" else usuario
 
     def eu_mandei_desde(self, jid: str, desde: dt.datetime) -> list[tuple[dt.datetime, str]]:
+        if _e_teste(jid):
+            return [(q, t) for q, t, eu in _teste if eu and q > desde]
         """Mensagens MINHAS nessa conversa depois de `desde`: (quando, texto).
         A ponte não guarda o que o Jarvis manda, então o que aparece aqui veio
         do celular (ou de outro aparelho do Léo)."""
@@ -216,6 +238,8 @@ class WhatsApp:
     def conversa(self, jid: str, quantas: int = 25) -> list[tuple[dt.datetime, str, str, bool]]:
         """A conversa com hora e quem falou, mais antiga primeiro: (quando, quem,
         texto, eu). Num grupo, quem é o nome de cada pessoa (13/11/2026, a triagem)."""
+        if _e_teste(jid):
+            return [(q, "Léo" if eu else "Teste", t, eu) for q, t, eu in _teste][-quantas:]
         jids = [jid] if jid.endswith("@g.us") else self._jids_da_pessoa(jid)
         marcas = ",".join("?" * len(jids))
         linhas = self._consultar(
@@ -287,6 +311,8 @@ class WhatsApp:
         return linha[0].split("@")[0].split(":")[0] + "@s.whatsapp.net"
 
     def esta_salvo(self, jid: str) -> bool:
+        if _e_teste(jid):
+            return True
         """O número está na agenda do Léo (e não só no perfil de alguém)?"""
         lid_pn, _, _ = self._nomes()
         usuario, _, servidor = jid.partition("@")
@@ -341,6 +367,10 @@ class WhatsApp:
     def enviar(self, jid: str, texto: str, arquivo: str | None = None) -> tuple[bool, str]:
         """`arquivo`: caminho absoluto de um arquivo para mandar junto (o texto
         vira a legenda). A ponte lê o arquivo do disco (`media_path`)."""
+        if _e_teste(jid):      # o contato de teste: não sai pro WhatsApp
+            _teste.append((dt.datetime.now(), texto, True))
+            self.ultimo_id = ""
+            return True, ""
         corpo = {"recipient": jid, "message": texto}
         if arquivo:
             corpo["media_path"] = arquivo

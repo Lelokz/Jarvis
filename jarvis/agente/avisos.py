@@ -64,8 +64,9 @@ class AvisosWhatsApp:
             novas = self.whatsapp.recebidas_desde(self._visto, grupos=True)
         except Exception:
             novas = []  # banco ocupado pela ponte: tenta na próxima
+        novas += self._mensagem_de_teste()
         if novas:
-            self._visto = max(m.quando for m in novas)
+            self._visto = max([self._visto] + [m.quando for m in novas if not m.chat.startswith("0000teste")])
             fora = _ignorados()
             novas = [m for m in novas if m.nome.lower() not in fora
                      and not (m.grupo and self.whatsapp.nome_do_grupo(m.chat).lower() in fora)]
@@ -96,6 +97,17 @@ class AvisosWhatsApp:
             return None
         ouvir = bool(falar) and not midia.tem_algo_tocando()
         return Aviso(falar, [], ouvir, "\n".join(contexto), nomes, popups, urgente, fechar)
+
+    def _mensagem_de_teste(self) -> list:
+        """O teste do Léo (13/11): um arquivo com {"texto": ...} vira mensagem do contato Teste."""
+        import json
+        from jarvis.nucleo import whatsapp as _w
+        try:
+            dados = json.loads(_w.TESTE_ARQUIVO.read_text(encoding="utf-8"))
+            _w.TESTE_ARQUIVO.unlink()
+        except (OSError, ValueError):
+            return []
+        return [_w.chegou_teste(str(dados.get("texto") or "oi"))]
 
     def abriu(self, chat: str) -> None:
         self.abertos[chat] = dt.datetime.now()
