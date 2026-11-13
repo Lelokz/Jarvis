@@ -281,7 +281,7 @@ def testar_ciclo(tmp: Path) -> None:
         disse = [e for e in g.eventos if e["ev"] == "jarvis_disse"]
         checa("o aviso vai marcado como whatsapp (a janela e a ponte não põem no chat)",
               disse and all(str(e.get("acao", "")).startswith("whatsapp") for e in disse), disse)
-        checa("e fica ouvindo a resposta, com o jid no contexto", "mae@s.whatsapp.net" in ciclo._contexto)
+        checa("e fica ouvindo a resposta, com o jid no contexto", "mae@s.whatsapp.net" in ciclo._ctx_whats[0])
 
         print("-- ela manda pela voz: a resposta se digita no pop-up e ele fecha --")
         g.limpar()
@@ -334,6 +334,66 @@ def testar_ciclo(tmp: Path) -> None:
               and ev[0]["id"] == assistente._id_do_zap("mae@s.whatsapp.net"), ev)
     finally:
         tts.falar = original
+
+
+def testar_caso_da_camisa(tmp: Path) -> None:
+    print("-- o caso real de 13/11 19:34: 'tira meu nome da camisa' → respondeu no pop-up → 'obrigada' --")
+    T.REGRAS = tmp / "whatsapp.md"
+    w = WFalso()
+    amiga = "amiga@lid"
+    w.NOMES[amiga] = "Amiga"
+    enviados = []          # o que a NOVA mandou (a ponte NÃO guarda no banco)
+    ch = []
+
+    def pensar(sistema, pedido):
+        ch.append(pedido)
+        return '{"acao": "chamar", "fala": "Tua amiga pediu pra tirar o nome dela da camisa. Responde?"}'
+    t = T.Triagem(w, estado=lambda: {"fazendo": "no PC"}, pensar=pensar, enviados=lambda: enviados,
+                  persona=lambda: "friday")
+    w.chega(amiga, "Léo, tira meu nome da lista da camisa por favor", ha(5))
+    d = t.decidir(bloco(amiga, msgs=w.recebidas_desde(ha(6))))
+    checa("1ª mensagem: chama", d.acao == "chamar")
+    # ele responde pelo pop-up: vai pro WhatsApp, mas NÃO aparece no banco
+    enviados.append(("amiga", ha(4), "Tiro sim, pode deixar"))
+    w.chega(amiga, "obrigada", ha(1))
+    ch.clear()
+    d = t.decidir(bloco(amiga, msgs=w.recebidas_desde(ha(2))))
+    checa("'obrigada' depois da resposta dele: QUIETO, sem nem chamar o Sonnet", d.acao == "quieto" and ch == [], (d, ch))
+    w.chega(amiga, "ah e o meu tamanho é M", ha(0.5))
+    d = t.decidir(bloco(amiga, msgs=w.recebidas_desde(ha(0.8))))
+    pedido = ch[-1] if ch else ""
+    checa("mensagem com assunto novo vai pro Sonnet COM a resposta dele no meio",
+          "Léo (pela NOVA): Tiro sim, pode deixar" in pedido, pedido)
+    checa("e o pedido antigo marcado como já avisado (não repetir)",
+          "tira meu nome da lista da camisa por favor   (você já avisou o Léo desta)" in pedido, pedido)
+    checa("só a nova marcada como NOVA", sum("← NOVA" in l for l in pedido.splitlines() if l.startswith("[")) == 1 and "meu tamanho é M   ← NOVA" in pedido, pedido)
+    # ele respondeu pela NOVA DEPOIS das novas: quieto direto
+    w.chega(amiga, "e a cor?", ha(0.3))
+    enviados.append(("amiga", ha(0.1), "Preta"))
+    ch.clear()
+    d = t.decidir(bloco(amiga, msgs=w.recebidas_desde(ha(0.4))))
+    checa("se a NOVA já respondeu por ele depois da nova: quieto", d.acao == "quieto" and ch == [], d)
+    checa("as instruções mandam falar só do NOVO e calar no fechamento",
+          "SÓ sobre as mensagens marcadas ← NOVA" in T.INSTRUCOES and "só fechamento" in T.INSTRUCOES)
+
+    print("-- o aviso não fica guardado (o 3º erro: lembrou de novo ao acordar) --")
+    import assistente
+    from testar_ciclo_eventos import Gravador, montar
+    with contextlib.redirect_stdout(io.StringIO()):
+        _, ciclo, *_ = montar(tmp, Gravador())
+    ciclo._ctx_whats = ("[aviso da amiga]", time.monotonic() + 90)
+    ciclo.zap_mandado("amiga@lid", "Tiro sim")
+    checa("respondeu (pop-up/voz): o aviso morre", ciclo._tirar_contexto() == "")
+    ciclo._ctx_whats = ("[aviso da amiga]", time.monotonic() - 1)
+    checa("passou 90 s: o aviso não vai junto da próxima fala", ciclo._tirar_contexto() == "")
+    ciclo._ctx_whats = ("[aviso da amiga]", time.monotonic() + 90)
+    checa("dentro dos 90 s e sem resposta: vai (pra ele poder dizer 'responde que...')",
+          ciclo._tirar_contexto() == "[aviso da amiga]")
+    checa("e só uma vez", ciclo._tirar_contexto() == "")
+    ciclo._ctx_whats = ("[aviso]", time.monotonic() + 90)
+    with contextlib.redirect_stdout(io.StringIO()):
+        ciclo.dormir("teste")
+    checa("dormiu: o aviso morre", ciclo._tirar_contexto() == "")
 
 
 def testar_dormir(tmp: Path) -> None:
@@ -410,6 +470,7 @@ def main() -> int:
         testar_avisos(tmp)
         testar_ciclo(tmp)
         testar_dormir(tmp)
+        testar_caso_da_camisa(tmp)
         testar_ponte()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

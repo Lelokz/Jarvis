@@ -460,6 +460,7 @@ class Ciclo:
         # papo entre um "dorme aí" e outro. O contexto do WhatsApp anunciado,
         # sim, não atravessa o sono.
         self._contexto = ""
+        self._ctx_whats = None
         self._mudar_estado("dormindo")
         self.emissor.emitir("dormiu", motivo=motivo)
         self.registrador.registrar_estado("dormiu", motivo=motivo)
@@ -1047,7 +1048,7 @@ class Ciclo:
                 self.agente.interromper()
             else:
                 self.registrador.registrar_estado("fala_no_meio", texto=texto)
-                contexto, self._contexto = self._contexto, ""
+                contexto = self._tirar_contexto()
                 self.agente.pedir(texto, origem, contexto, voz)
             self._mudar_estado("pensando")
             return
@@ -1070,7 +1071,7 @@ class Ciclo:
             return
 
         # 5. O Claude.
-        contexto, self._contexto = self._contexto, ""
+        contexto = self._tirar_contexto()
         if origem in ("voz", "texto") and self._primeira_da_manha():
             nota = ("[Primeira conversa do dia no PC, de manhã: junto com o que ele "
                     "pediu, dê o briefing do \"Bom dia\" (CLAUDE.md da casa), curto.]")
@@ -1370,6 +1371,7 @@ class Ciclo:
             return
         # Ele respondeu pelo celular com o pop-up aberto: fecha.
         for chat in aviso.fechar:
+            self._ctx_whats = None     # respondeu pelo celular: o aviso morreu
             self.registrador.registrar_estado("whatsapp_respondeu_no_celular")
             self.emissor.emitir("palco", acao="fechar", id=_id_do_zap(chat))
         if not aviso.falar:
@@ -1390,7 +1392,10 @@ class Ciclo:
         # Léo: "imagina no meio da aula"; lá o próprio WhatsApp já notifica).
         corpo, self._corpo = self._corpo, None
         try:
-            self._contexto = aviso.contexto
+            # 13/11 (4ª vez): o aviso NÃO fica guardado até a próxima fala dele: vale 90 s e
+            # morre na hora que ele responde (pop-up, voz ou celular). Às 19:40 ele acordou a
+            # Friday e o aviso velho foi junto, e ela lembrou de novo uma conversa já respondida.
+            self._ctx_whats = (aviso.contexto, time.monotonic() + 90)
             dormia = self.estado is Estado.DORMINDO
             if dormia and aviso.ouvir:
                 self._acordar_por_texto()
@@ -1405,6 +1410,16 @@ class Ciclo:
         finally:
             self._corpo = corpo
 
+    def _tirar_contexto(self) -> str:
+        """O que vai junto da fala pro Claude: o contexto de sempre + o aviso de WhatsApp,
+        se ainda vale (90 s e ninguém respondeu ainda)."""
+        partes = [self._contexto]
+        ctx = getattr(self, "_ctx_whats", None)
+        if ctx and time.monotonic() < ctx[1]:
+            partes.append(ctx[0])
+        self._contexto, self._ctx_whats = "", None
+        return "\n".join(p for p in partes if p)
+
     def _abrir_zap(self, chat: str, nome: str, mensagens: list, resposta: str = "", ja_vistas: int = 0) -> None:
         """O pop-up do WhatsApp no palco (a peça Conversa, com a barra de responder)."""
         qml = qml_do_zap(nome, mensagens, resposta, ja_vistas)
@@ -1418,6 +1433,7 @@ class Ciclo:
     def zap_mandado(self, chat: str, texto: str) -> None:
         """A NOVA mandou no WhatsApp (pela voz ou pela caixinha): se o pop-up dessa
         conversa está aberto, a resposta se digita nele, vai, e o pop-up fecha."""
+        self._ctx_whats = None         # respondeu: o aviso morreu
         if self.avisos is None or self.agente.whatsapp is None:
             return
         w = self.agente.whatsapp

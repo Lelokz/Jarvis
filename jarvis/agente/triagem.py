@@ -72,9 +72,14 @@ importante, família perguntando dele, alguém que as regras dizem pra sempre av
 perguntou se tu chega tarde. Responde?". Sem número de telefone.
 - "depois": não precisa interromper, mas ele vai querer saber. "resumo" = uma linha curta \
 ("Pedro mandou um meme e perguntou do jogo de sábado").
-- "quieto": não precisa dele. Use SEMPRE que a conversa mostra que ele já está falando com \
-a pessoa pelo celular (as mensagens dele, "Léo", aparecem perto das novas e o papo continua), \
-mesmo que tenha passado tempo; papo de grupo que não é com ele; o que as regras dele mandam ignorar.
+- "quieto": não precisa dele. Use quando a conversa mostra que ele está falando com a pessoa \
+PELO CELULAR (mensagens "Léo" perto das novas e o papo continua), mesmo que tenha passado tempo; \
+quando ele JÁ RESPONDEU e a nova é só fechamento (obrigado/obrigada, ok, valeu, beleza, 👍, kkk, \
+emoji, elogio de agradecimento); papo de grupo que não é com ele; o que as regras mandam ignorar.
+- "Léo (pela NOVA)" = ele respondeu ATRAVÉS de você (não está no celular): pergunta ou pedido NOVO \
+da pessoa depois disso → "chamar" (curto); só agradecimento/fechamento → "quieto".
+- A "fala" e o "resumo" são SÓ sobre as mensagens marcadas ← NOVA. Nunca repita o que está \
+marcado "(você já avisou o Léo desta)".
 - "urgente": true só se não pode esperar nem ele estando jogando/em foco (emergência, \
 alguém precisa dele agora).
 - "proativo" (só em GRUPO, senão ""): seja PROATIVA de verdade. Entenda o que está acontecendo no grupo e PENSE em tudo que você (com tudo o que sabe fazer: pesquisar, anotar, lembrar, agenda, responder, escrever um comunicado, juntar as dúvidas, resumir, criar algo...) poderia fazer pra ajudar o Léo ali; escolha o que MAIS vale a pena e transforme numa pergunta CURTA pra ele (ex.: "No grupo da turma perguntam o que cai na prova de amanhã. Tu sabe?" ou "Tão combinando as camisas do interclasse. Quer que eu junte os pedidos?"). Não é lista fixa: pense no que faz sentido pra aquele grupo e pro papel dele ali. CURTA = no máximo umas 15 palavras, UMA ideia (o resto você oferece depois, na conversa). Com proativo, "acao" = "chamar". Se não tem nada que valha, "".
@@ -114,6 +119,21 @@ def ler_json(texto: str) -> dict:
     return {}
 
 
+_FECHAMENTO = re.compile(
+    r"^(obrigad[oa]s?|obg|brigad[oa]|vlw+|valeu+|ok+|okay|blz|beleza|ta|ta bom|ta certo|show|top|"
+    r"de nada|tmj|fechou|combinado|certo|perfeito|otimo|massa|boa|isso|sim|uhum|aham|"
+    r"k{2,}|(ha){2,}|rs+)( (obrigad[oa]|valeu|mesmo|demais|viu|ta|entao))*$")
+
+
+def so_fechamento(texto: str) -> bool:
+    """"obrigada", "ok", "valeu mesmo", 👍, "kkkk": a pessoa só fechou o assunto."""
+    from jarvis.nucleo.atalhos import normalizar
+    t = normalizar(texto or "")
+    if not t:          # só emoji/figurinha/pontuação
+        return bool((texto or "").strip())
+    return bool(_FECHAMENTO.match(t))
+
+
 class Triagem(threading.Thread):
     """`estado()` -> dict com o que ele está fazendo (jogando, foco, no PC...).
     `pensar(sistema, pedido)` -> texto: quem chama o Sonnet (trocável nos testes)."""
@@ -126,6 +146,7 @@ class Triagem(threading.Thread):
         self.enviados = enviados
         self.persona = persona
         self._fila: dict[str, dict] = {}         # chat -> {msgs, primeira, ultima, grupo, nome}
+        self.avisados: dict = {}                 # chat -> até que mensagem ela já avisou o Léo
         self._prontas: list[Decisao] = []
         self._trava = threading.Lock()
         self._parar = threading.Event()
@@ -186,13 +207,35 @@ class Triagem(threading.Thread):
         chat, grupo = b["chat"], b["grupo"]
         nome = self.whatsapp.nome_do_grupo(chat) if grupo else b["nome"]
         conversa = self.whatsapp.conversa(chat, 40 if grupo else 25)
+        # 13/11 (4ª vez): a ponte NÃO guarda o que a NOVA manda (pelo pop-up ou pela voz):
+        # sem isto a conversa ficava "pediu X" → "obrigada", sem a resposta dele no meio,
+        # e ela avisava de novo (e repetia o X). O que ela mandou por ele entra como dele.
+        pessoa = self.whatsapp.pessoa(chat)
+        ja = {(round(q.timestamp()), t.strip()) for q, _quem, t, eu in conversa if eu}
+        for p_, q_, t_ in self.enviados():
+            if p_ == pessoa and (round(q_.timestamp()), t_.strip()) not in ja:
+                conversa.append((q_, "Léo (pela NOVA)", t_, True))
+        conversa.sort(key=lambda x: x[0])
         novas_desde = min(m.quando for m in b["msgs"])
-        # Ele já mandou algo nessa conversa DEPOIS das novas: viu e está respondendo.
-        do_jarvis = {t.strip() for _p, _q, t in self.enviados()}
-        if any(eu and q >= novas_desde and t.strip() not in do_jarvis for q, _quem, t, eu in conversa):
+        # Ele já respondeu nessa conversa DEPOIS das novas (celular ou NOVA): já viu.
+        if any(eu and q >= novas_desde for q, _quem, _t, eu in conversa):
             return Decisao(chat, nome, grupo, "quieto")
-        linhas = [f"[{q:%d/%m %H:%M}] {quem}: {t[:500]}{'   ← NOVA' if (not eu and q >= novas_desde) else ''}"
-                  for q, quem, t, eu in conversa]
+        avisada_ate = self.avisados.get(chat)
+        # Ele respondeu depois do que ela avisou e a pessoa só fechou o assunto
+        # ("obrigada", "ok", 👍): quieto, sem nem gastar o Sonnet (o caso exato de 13/11).
+        antes = [x for x in conversa if x[0] < novas_desde]
+        if not grupo and antes and antes[-1][3] and all(so_fechamento(m.texto) for m in b["msgs"]):
+            # a última coisa antes das novas é a resposta DELE: a pessoa só agradeceu/fechou
+            return Decisao(chat, nome, grupo, "quieto")
+        def marca(q, eu):
+            if eu:
+                return ""
+            if q >= novas_desde:
+                return "   ← NOVA"
+            if avisada_ate and q <= avisada_ate:
+                return "   (você já avisou o Léo desta)"
+            return ""
+        linhas = [f"[{q:%d/%m %H:%M}] {quem}: {t[:500]}{marca(q, eu)}" for q, quem, t, eu in conversa]
         e = self.estado()
         pedido = (f"Agora: {dt.datetime.now():%A %d/%m %H:%M}.\n"
                   f"O Léo agora: {e.get('fazendo') or 'no PC'}.\n"
@@ -209,6 +252,8 @@ class Triagem(threading.Thread):
             d.acao, d.fala = "chamar", d.proativo
         if d.acao == "chamar" and not d.fala:
             d.fala = f"{nome} mandou mensagem. Responde?"
+        if d.acao == "chamar":
+            self.avisados[chat] = max(m.quando for m in b["msgs"])
         return d
 
 
