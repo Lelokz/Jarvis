@@ -1455,7 +1455,7 @@ private fun ListaDeMemorias(modelo: Jarvis) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Realce), contentAlignment = Alignment.Center) {
-                    Text(when (m.tipo) { "personas" -> "★"; "recados" -> "⏰"; "grupo" -> "👥"; "pessoa" -> "👤"; else -> "•" },
+                    Text(when (m.tipo) { "personas" -> "★"; "recados" -> "⏰"; "grupo" -> "👥"; "pessoa" -> "👤"; "rotina" -> "↻"; else -> "•" },
                         color = Azul, fontSize = 17.sp)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1467,9 +1467,20 @@ private fun ListaDeMemorias(modelo: Jarvis) {
                         "recados" -> "Recados marcados da NOVA"
                         "grupo" -> "Grupo de WhatsApp"
                         "pessoa" -> "Pessoa"
+                        "rotina" -> "Rotina"
                         else -> ""
                     } + quandoCurto(m.atualizado).let { if (it.isEmpty()) "" else " · $it" },
                         color = Fraco, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (m.tipo == "rotina") {
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(10.dp)).background(Azul)
+                            .clickable { modelo.rodarRotina(m.titulo) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text("▶ Rodar", color = Color(0xFF06101D), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -1488,6 +1499,17 @@ private fun MemoriaEditando(modelo: Jarvis, aberta: MemoriaAberta) {
             }
             Text(aberta.titulo, color = Texto, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (aberta.id.startsWith("rotina:")) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, Azul, RoundedCornerShape(10.dp))
+                        .alpha(if (mudou) 0.4f else 1f)
+                        .clickable(enabled = !mudou) { modelo.rodarRotina(aberta.titulo) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text("▶ Rodar", color = Azul, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             Box(
                 Modifier.clip(RoundedCornerShape(10.dp)).background(Azul)
                     .alpha(if (mudou && conflito == null && !modelo.memoriaSalvando.value) 1f else 0.4f)

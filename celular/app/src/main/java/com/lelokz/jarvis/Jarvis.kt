@@ -637,6 +637,13 @@ class Jarvis(private val app: Application) {
         mandarOuEsperar(JSONObject().put("pedir", "falar").put("texto", t))
     }
 
+    // As rotinas (13/11/2026): o ▶ Rodar manda o pedido como se ele tivesse
+    // escrito, e o app vai pra conversa pra ele ver ela fazendo.
+    fun rodarRotina(titulo: String) {
+        enviarTexto("[Botão Rodar] roda a rotina $titulo")
+        pagina.value = "chat"
+    }
+
     // -- a janela nova: conversas, cérebro, Parar -------------------------------
 
     // Escreveu (ou falou) numa conversa antiga: primeiro o PC volta pra ela, e
