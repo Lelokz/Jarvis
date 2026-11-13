@@ -201,8 +201,24 @@ REGRAS_DA_TELA = (
     "O Léo está VENDO o teu cursor (o rosa/azul, separado do dele). Aja como uma pessoa: "
     "clique nos lugares, navegue pelas pastas clicando, NUNCA digite caminho de pasta nem "
     "comando no lugar de clicar (no 'Salvar como', clique na pasta e digite só o NOME do "
-    "arquivo). Pesquisa em site você digita normalmente. Faça várias ações por olhada e só "
-    "olhe de novo quando precisar.")
+    "arquivo). Site: na barra do navegador digite SÓ o nome do site (youtube.com) e Enter; a "
+    "pesquisa você digita NA CAIXA DE PESQUISA do site e clica no resultado. NUNCA link pronto "
+    "(youtube.com/results?..., https://..., endereço de vídeo): é barrado. Faça várias ações por "
+    "olhada e só olhe de novo quando precisar.")
+
+# 13/11 (de novo): ela digitou "youtube.com/results?search_query=..." na barra e foi direto,
+# sem pesquisar no site. Pedido não bastou: agora é trava.
+_ATALHO = re.compile(r"(https?://|www\.|^\s*[~/]|\b[\w-]+(\.[\w-]+)*\.(com|br|net|org|tv|io|me|app|dev|gov|edu|be|gl|ly)\b[^\s]*[/?#=])",
+                     re.IGNORECASE)
+
+
+def atalho_na_tela(acoes) -> str | None:
+    """O primeiro `digitar` que é link/caminho pronto (o jeito que não é de pessoa), ou None."""
+    for a in acoes if isinstance(acoes, list) else []:
+        texto = a.get("digitar") if isinstance(a, dict) else None
+        if isinstance(texto, str) and _ATALHO.search(texto):
+            return texto
+    return None
 
 
 def _ferramentas_da_tela(cor_do_cursor) -> list:
@@ -243,6 +259,12 @@ def _ferramentas_da_tela(cor_do_cursor) -> list:
         acoes = args.get("acoes") or []
         if not isinstance(acoes, list) or not acoes:
             return _texto("Faltou a lista de ações.", True)
+        atalho = atalho_na_tela(acoes)
+        if atalho:
+            return _texto(f"Barrado, nada foi feito: «{atalho[:80]}» é link/caminho pronto, e o Léo quer ver "
+                          "você fazer como uma pessoa. Na barra do navegador digite SÓ o nome do site "
+                          "(ex.: youtube.com) e Enter; depois clique na caixa de pesquisa DO SITE, digite o "
+                          "que procura, Enter, e clique no resultado.", True)
         try:
             if cor_do_cursor:      # 13/11: sem olhar antes, a cor ficava a de quando subiu (azul)
                 await asyncio.to_thread(ajudante.cor, cor_do_cursor())

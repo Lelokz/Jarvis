@@ -90,6 +90,16 @@ def main() -> int:
         checa("'para' NÃO é pausa (para cancela)", not assistente.e_pedido("para", assistente.COMANDOS_DE_PAUSAR))
         r = asyncio.run(fazer.handler({"acoes": []}))
         checa("lista vazia é recusada", r.get("is_error") is True)
+        # 13/11: ela digitou "youtube.com/results?search_query=..." e foi direto pro vídeo.
+        r = asyncio.run(fazer.handler({"acoes": [{"clicar": [1, 1]}, {"tecla": "ctrl+t"},
+                                                {"digitar": "youtube.com/results?search_query=The Emptiness Machine"}]}))
+        checa("link pronto na barra é barrado e NADA é feito (nem o clique)",
+              r.get("is_error") is True and "Barrado" in r["content"][0]["text"], r)
+        from jarvis.agente.ferramentas import atalho_na_tela
+        checa("só o nome do site e a pesquisa na caixa passam",
+              atalho_na_tela([{"digitar": "youtube.com"}, {"digitar": "The Emptiness Machine"}]) is None)
+        checa("https, www e caminho de pasta também são barrados",
+              all(atalho_na_tela([{"digitar": t}]) for t in ("https://youtu.be/x", "www.google.com", "/home/lelokz", "kabum.com.br/produto/1")))
         checa("outra voz não pode mexer no PC com o cursor",
               travas.precisa_do_leo("mcp__jarvis__tela_fazer", {}, casa / "CLAUDE.md") == "mexer no PC com o cursor")
         checa("olhar a tela não precisa do Léo", travas.precisa_do_leo("mcp__jarvis__tela_olhar", {}, casa / "CLAUDE.md") is None)
