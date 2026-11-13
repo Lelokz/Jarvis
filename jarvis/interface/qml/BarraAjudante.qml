@@ -48,10 +48,11 @@ Window {
         }
         function onFalaNivel(v) { barra.nivelFala = v }
         function onPausaMudou(p) { barra.pausado = p }
-        function onVoceDisse(texto, origem) { barra.frase = null; barra.legenda = texto; barra.rotulo = "VOCÊ" }
+        // A fala do Léo NÃO vira legenda (pedido dele, 12/11): a barra verde já mostra que está ouvindo.
+        function onVoceDisse(texto, origem) { barra.frase = null; barra.legenda = "" }
         function onEstadoMudou(e) {
             if (e === "pensando") { barra.frase = null; barra.legenda = "Pensando…"; barra.rotulo = barra.nomePersona }
-            else if ((e === "escutando" || e === "ouvindo") && !barra.frase) { barra.legenda = "Ouvindo…"; barra.rotulo = "TE OUVINDO" }
+            else if ((e === "escutando" || e === "ouvindo") && !barra.frase) barra.legenda = ""
         }
     }
 
