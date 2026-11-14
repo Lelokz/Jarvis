@@ -410,9 +410,14 @@ fun Tela(modelo: Jarvis) {
 @Composable
 private fun RetanguloAtualizacao(modelo: Jarvis, modifier: Modifier) {
     val forma = RoundedCornerShape(10.dp)
-    val p = modelo.atualizando.value
+    val contexto = LocalContext.current
+    val fase = Atualizador.fase[contexto.packageName]
+    val p = if (fase == "instalando") 2f else modelo.atualizando.value
     Row(modifier.clip(forma).background(Superficie2).border(1.dp, TracoForte, forma)
-        .clickable(enabled = p < 0f) { modelo.avisoAtualizacao.value = true }
+        .clickable(enabled = p < 0f || fase == "baixado") {
+            if (fase == "baixado") Atualizador.abrirConfirmacao(contexto, contexto.packageName)
+            else modelo.avisoAtualizacao.value = true
+        }
         .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
             p < 0f -> {
@@ -2596,8 +2601,10 @@ private fun AjustesOutrosApps(modelo: Jarvis) {
                 instalado -> BotaoDeConexao("Abrir", forte = true) {
                     contexto.packageManager.getLaunchIntentForPackage(pacote)?.let { contexto.startActivity(it) }
                 }
+                Atualizador.fase[pacote] == "instalando" -> Text("Instalando…", color = TextoMedio, fontSize = 14.sp)
+                Atualizador.fase[pacote] == "baixado" -> Text("100%", color = TextoMedio, fontSize = 14.sp,
+                    modifier = Modifier.clickable { Atualizador.abrirConfirmacao(contexto, pacote) })
                 baixando in 0f..1f -> Text("${(baixando * 100).toInt()}%", color = TextoMedio, fontSize = 14.sp)
-                baixando > 1f -> Text("Instalando…", color = TextoMedio, fontSize = 14.sp)
                 else -> BotaoDeConexao("Instalar", forte = true, ativo = modelo.configurado.value) {
                     if (!Atualizador.podeInstalar(contexto)) {
                         modelo.aviso.value = "Libera a NOVA e toca em Instalar de novo."
@@ -2610,11 +2617,11 @@ private fun AjustesOutrosApps(modelo: Jarvis) {
                         val erro = Atualizador.baixarEInstalar(contexto, base, "painel.apk", pacote) { p ->
                             escopo.launch(Dispatchers.Main) { baixando = p }
                         }
+                        // Baixou: a fase (Atualizador) cuida do resto; aqui volta ao normal.
                         withContext(Dispatchers.Main) {
-                            if (erro.isNotEmpty()) { modelo.aviso.value = erro; baixando = -1f } else baixando = 2f
+                            if (erro.isNotEmpty()) modelo.aviso.value = erro
+                            baixando = -1f
                         }
-                        delay(60_000)
-                        withContext(Dispatchers.Main) { if (baixando > 1f) baixando = -1f }
                     }
                 }
             }

@@ -373,14 +373,12 @@ class Jarvis(private val app: Application) {
                 val erro = Atualizador.baixarEInstalar(app, base) { p ->
                     viewModelScope.launch(Dispatchers.Main) { atualizando.value = p }
                 }
+                // Baixou: fica em 100% até ele tocar em Instalar no aviso do Android.
+                // O "Instalando…" vem do Atualizador.fase, só depois do toque (14/11/2026).
                 withContext(Dispatchers.Main) {
                     if (erro.isNotEmpty()) { aviso.value = erro; atualizando.value = -1f }
-                    else atualizando.value = 2f
+                    else atualizando.value = 1f
                 }
-                // O Android às vezes não abre o "Atualizar este app?" (11/11/2026: ficou
-                // preso no "Instalando…"). A notificação fica; o retângulo volta.
-                kotlinx.coroutines.delay(60_000)
-                withContext(Dispatchers.Main) { if (atualizando.value > 1f) atualizando.value = -1f }
             }
         }
     }
