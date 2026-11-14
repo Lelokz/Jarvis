@@ -46,7 +46,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                    cor_do_cursor: Callable[[], str] | None = None,
                    ajudante: Callable[[bool], None] | None = None,
                    palco: Callable[[dict], str] | None = None,
-                   dormir: Callable[[], str] | None = None):
+                   dormir: Callable[[], str] | None = None,
+                   casa: Path | None = None, sessao_atual: Callable[[], str] | None = None):
     """`falas_do_pedido()` devolve o que o Léo falou desde que a tarefa começou.
     `chamar_o_opus(motivo)`: passa o pedido do modelo rápido para o forte."""
 
@@ -211,6 +212,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
         ferramentas.append(_trocar_modo)
     if palco is not None:
         ferramentas.append(_ferramenta_palco(palco))
+    if casa is not None:
+        ferramentas += _ferramentas_de_lembrar(casa, sessao_atual or (lambda: ""))
     return create_sdk_mcp_server("jarvis", tools=ferramentas)
 
 
@@ -404,6 +407,34 @@ def _ferramentas_de_enquete(whatsapp, ligado, falas_do_pedido, ao_mandar, palco)
         return _texto(f"Cartão de {quem} enviado.")
 
     return [_enquetes, _enquete, _votar, _mandar_contato]
+
+
+def _ferramentas_de_lembrar(casa: Path, sessao_atual) -> list:
+    """Lembrar das conversas antigas (14/11/2026): "lembra daquilo?" sem ele ter pedido pra anotar."""
+    import asyncio
+    from jarvis.agente import lembrar
+
+    @tool("conversas_antigas",
+          "Procura em TODAS as conversas antigas com ele (PC e celular, desde setembro) e devolve os trechos "
+          "com data e o id da conversa. Use SEMPRE que ele perguntar de algo que já foi falado ('lembra "
+          "daquilo?', 'o que eu te disse da camisa?', 'aquela receita', 'o que a gente fez ontem') e ANTES de "
+          "dizer que não lembra. `busca`: as palavras do assunto (sem frase inteira); `desde`/`ate`: datas "
+          "opcionais ('13/11', 'ontem', 'hoje'); só a data, sem busca, traz o que teve no dia.",
+          {"busca": str, "desde": str, "ate": str})
+    async def _antigas(args):
+        r = await asyncio.to_thread(lembrar.procurar, casa, str(args.get("busca") or ""),
+                                    str(args.get("desde") or ""), str(args.get("ate") or ""), 6, sessao_atual())
+        return _texto(r)
+
+    @tool("ler_conversa",
+          "Lê uma conversa antiga inteira (id de conversas_antigas), ou só o pedaço em volta de `perto` "
+          "(uma palavra do trecho), quando o trecho não bastou.",
+          {"id": str, "perto": str})
+    async def _ler(args):
+        r = await asyncio.to_thread(lembrar.ler, casa, str(args.get("id") or ""), str(args.get("perto") or ""))
+        return _texto(r)
+
+    return [_antigas, _ler]
 
 
 def _ferramentas_da_tela(cor_do_cursor, falas_do_pedido=lambda: []) -> list:

@@ -290,6 +290,7 @@ ESFORCOS = ("low", "medium", "high", "xhigh", "max")
 ESPERA_DA_VOZ_S = 10.0
 SEM_ESPERA_DA_VOZ = {"ToolSearch", "Read", "Glob", "Grep", "LS", "TodoWrite", "WebSearch", "WebFetch",
                      "AskUserQuestion", "mcp__jarvis__tela_olhar", "mcp__jarvis__whatsapp_contatos",
+                     "mcp__jarvis__conversas_antigas", "mcp__jarvis__ler_conversa",
                      "mcp__jarvis__whatsapp_conversa", "mcp__jarvis__whatsapp_enquetes"}
 SONNET = "claude-sonnet-5-5"
 # Comandos que abrem programa/site/pasta: barrados no Modo Ajudante (lá é tudo pelo cursor).
@@ -397,6 +398,9 @@ class Agente:
         inicio = time.monotonic()
         self.casa.mkdir(parents=True, exist_ok=True)
         self._thread.start()
+        # O índice das conversas antigas (14/11/2026), já pronto quando ele perguntar "lembra?".
+        from jarvis.agente import lembrar
+        threading.Thread(target=lambda: lembrar.conversas(self.casa), daemon=True, name="lembrar").start()
         # Cada vez que o Jarvis liga é um chat novo (pedido do Léo, 22/10/2026,
         # com a janela nova: as conversas antigas ficam na barra lateral e dá
         # para voltar a qualquer uma). Antes ele continuava a de menos de 3 h.
@@ -438,6 +442,8 @@ class Agente:
             ajudante=self._ajudante,
             palco=self._palco,
             dormir=self._dormir,
+            casa=self.casa,
+            sessao_atual=lambda: self.sessao or "",
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()
