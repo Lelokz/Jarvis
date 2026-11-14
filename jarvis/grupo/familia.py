@@ -84,6 +84,12 @@ def chamou(texto: str) -> list[str]:
     return [p for _, p in sorted(achados)]
 
 
+def avisar_sobre(chamadas: list[Msg]) -> bool:
+    """Falaram SOBRE ela: avisa o dono só se alguém além dele falou (13/11/2026). O resto
+    (ele está no papo com quem falou) é a própria NOVA que entende pela conversa."""
+    return any(m.remetente != "eu" for m in chamadas)
+
+
 def de_bot(texto: str) -> bool:
     return texto.startswith(tuple(PREFIXOS.values()))
 
@@ -466,6 +472,9 @@ class GrupoFamilia(threading.Thread):
         @tool("nao_era_comigo", f"A mensagem só falava SOBRE {'o' if persona == 'jarvis' else 'a'} {nome}: "
               "avisa o dono, sem responder no grupo.", {"quem": str, "resumo": str})
         async def nao_era_comigo(args):
+            # 13/11/2026 (pedido do Léo): ele mesmo falando dela não vira aviso pra ele.
+            if not avisar_sobre(chamadas):
+                return _t(f"Quem falou de {nome} foi o próprio {self._dono()}: não precisa avisar. Fique quieta.")
             self._notificar(f"{args.get('quem') or 'Alguém'} falou de {nome} no grupo: {args.get('resumo') or ''}",
                             self._nome(jid))
             return _t("O dono foi avisado.")
@@ -530,8 +539,12 @@ class GrupoFamilia(threading.Thread):
         pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M} (fuso UTC{agora:%z}).\n\n"
                   "As últimas mensagens do grupo, para contexto:\n" + conversa)
         if chamadas:
-            pedido += (f"\n\nAs NOVAS que chamam você ({nome}) pelo nome (trate cada uma; cada "
-                       "pessoa recebe a resposta dela):\n" + "\n".join(f"- {m.quem}: {m.texto}" for m in chamadas))
+            # 13/11/2026: antes dizia "que chamam você", e ela respondia no grupo até quando
+            # só estavam falando DELA (a Ana e o Bruno comentando, sem pedir nada).
+            pedido += (f"\n\nAs NOVAS que têm o seu nome ({nome}). Para cada uma, entenda primeiro: é um "
+                       "PEDIDO pra você (aí responda, cada pessoa recebe a resposta dela) ou só estão "
+                       f"falando SOBRE {nome} (aí NÃO responda no grupo; siga a regra do aviso ao "
+                       f"{self._dono()}):\n" + "\n".join(f"- {m.quem}: {m.texto}" for m in chamadas))
         if seguidas:
             pedido += ("\n\nNOVAS de quem estava conversando com você, sem chamar o seu nome. Pode ser a "
                        "continuação da conversa com você, ou já outro assunto com o grupo. Só responda se "
