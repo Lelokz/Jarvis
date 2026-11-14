@@ -285,6 +285,12 @@ MODELOS = ("auto", "haiku", "sonnet", "opus", "local")
 LEITURA_LOCAL = {"Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite", "AskUserQuestion",
                  "ToolSearch", "mcp__jarvis__mostrar"}
 ESFORCOS = ("low", "medium", "high", "xhigh", "max")
+# Fala antes de fazer (14/11/2026): o teto da espera pela voz, e o que não precisa esperar
+# (só olha ou lê: nada muda na frente do Léo).
+ESPERA_DA_VOZ_S = 10.0
+SEM_ESPERA_DA_VOZ = {"ToolSearch", "Read", "Glob", "Grep", "LS", "TodoWrite", "WebSearch", "WebFetch",
+                     "AskUserQuestion", "mcp__jarvis__tela_olhar", "mcp__jarvis__whatsapp_contatos",
+                     "mcp__jarvis__whatsapp_conversa", "mcp__jarvis__whatsapp_enquetes"}
 SONNET = "claude-sonnet-5-5"
 # Comandos que abrem programa/site/pasta: barrados no Modo Ajudante (lá é tudo pelo cursor).
 _ABRE_COISA = re.compile(
@@ -339,6 +345,11 @@ class Agente:
         # Pedido de bloquear a tela: o Ciclo bloqueia quando a fala terminar.
         self.bloquear_ao_terminar = False
         self.dormir_ao_terminar = False
+        # 14/11/2026 (pedido do Léo): a ação só depois de a voz da frase COMEÇAR. O corpo
+        # (assistente) diz se tem fala que ainda não começou a tocar; as ferramentas
+        # que o Claude já mandou ficam marcadas aqui (o porteiro espera o texto antes).
+        self.voz_carregando = lambda: False
+        self._ferramentas_vistas: set[str] = set()
         # Os dois cérebros (config [agente] modelo_rapido): o rápido atende; o
         # pedido pesado ele passa para o forte (ferramenta chamar_o_opus).
         self._subir = False     # o rápido pediu o Opus: ao fim do turno, troca
@@ -915,6 +926,7 @@ class Agente:
                             if pendente:
                                 no_meio(pendente)
                             pendente = None
+                            self._ferramentas_vistas.add(b.id)
                             if b.name != "AskUserQuestion":
                                 self.saidas.put(Saida("atividade", _resumo_de_ferramenta(b)))
                             # Modo code: cada arquivo mudado aparece na tela com o antes/depois.
@@ -1244,7 +1256,30 @@ class Agente:
             }}
         if self._local_atual and str(entrada.get("tool_name") or "") not in LEITURA_LOCAL:
             return await self._trava_local(str(entrada.get("tool_name") or ""), entrada.get("tool_input") or {})
+        await self._esperar_a_voz(str(entrada.get("tool_name") or ""), _id)
         return {}
+
+    async def _esperar_a_voz(self, nome: str, id_ferramenta: str | None) -> None:
+        """Fala antes de fazer (14/11/2026): o Léo pediu "abre o VS Code" e ela abria e SÓ
+        DEPOIS dizia "vou abrir" (a frase e o clique saem juntos do Claude; a voz leva uns
+        segundos pra ficar pronta). Antes de uma ação que se vê, espera a voz da frase de
+        antes COMEÇAR a tocar (não terminar). Teto de ESPERA_DA_VOZ_S: nunca trava."""
+        if nome in SEM_ESPERA_DA_VOZ:
+            return
+        from jarvis import ajudante as _aj
+        fim = time.monotonic() + ESPERA_DA_VOZ_S
+        # 1. O texto que veio antes desta ferramenta já virou fala? (o porteiro pode chegar
+        #    antes de a mensagem com o texto ser lida aqui)
+        ate_ver = time.monotonic() + 2
+        while id_ferramenta and id_ferramenta not in self._ferramentas_vistas and time.monotonic() < ate_ver:
+            await asyncio.sleep(0.03)
+        # 2. A voz dessa fala começou a tocar?
+        while time.monotonic() < fim and not _aj.PAUSA.is_set():
+            with self.saidas.mutex:
+                na_fila = any(x.tipo in ("frase", "falar") and x.texto for x in self.saidas.queue)
+            if not na_fila and not self.voz_carregando():
+                return
+            await asyncio.sleep(0.03)
 
     async def _trava_local(self, nome: str, entrada: dict) -> dict:
         """Modo Local: antes de agir (comando, arquivo, mensagem), pergunta pelos botões e

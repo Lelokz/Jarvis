@@ -605,7 +605,7 @@ def _turno(mensagens):
                 yield m
 
     falso = types.SimpleNamespace(saidas=queue.Queue(), limite=Limite(), uso={}, _subir=False,
-                                  _no_opus=False, ocupado=True, offline=False, _cliente=None,
+                                  _no_opus=False, ocupado=True, offline=False, _cliente=None, _ferramentas_vistas=set(),
                                   _falhou=lambda e: falso.saidas.put(Saida("erro", str(e))))
     asyncio.run(Agente._ler(falso, Cliente()))
     saidas = []

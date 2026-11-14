@@ -358,6 +358,11 @@ class Ciclo:
         # e narrando cada clique ela não deixava brecha pro "para" do Léo.
         self._escuta_ate = 0.0
         self._segurada: Saida | None = None
+        # Fala antes de fazer (14/11): o porteiro do agente pergunta se tem fala que
+        # ainda não começou a tocar (a gerar, na fila do locutor ou esperando a brecha).
+        self._sintetizando = False
+        self._ditas = self._comecadas = 0
+        agente.voz_carregando = self._voz_carregando
         # Manda um erro só para quem pediu (a ponte põe aqui; ex.: "nova" no
         # meio de uma tarefa).
         self.avisar_cliente = lambda _id, _motivo: None
@@ -651,12 +656,14 @@ class Ciclo:
         def ao_comecar() -> None:
             # Texto, estado "falando" e voz saem juntos: antes o texto chegava
             # na janela uns 2 s antes do som (o tempo de gerar a voz).
+            self._sintetizando = False      # a voz começou: a ação que esperava pode ir
             self._mudar_estado("falando")
             if not so_voz:
                 self.emissor.emitir(
                     "jarvis_disse", texto=mostrar, acao=acao, perguntando=perguntando, **extra
                 )
 
+        self._sintetizando = True
         try:
             # A barra do Modo Ajudante: cada frase quando começa a tocar (a legenda
             # anda junto) e o volume da voz dela (as barrinhas pulam de verdade).
@@ -665,6 +672,7 @@ class Ciclo:
                              ao_trecho=lambda frase, dur: self.emissor.emitir("fala_trecho", texto=frase, dur=round(dur, 3)),
                              ao_nivel=lambda v: self.emissor.quer("fala_nivel") and self.emissor.emitir("fala_nivel", v=round(v, 3)))
         finally:
+            self._sintetizando = False
             time.sleep(self.guarda_s)
             self.portao.abrir_portao()
             self.ww.reiniciar()
@@ -764,6 +772,7 @@ class Ciclo:
                                         ao_trecho=self._trecho_do_locutor,
                                         ao_nivel=lambda v: self.emissor.quer("fala_nivel")
                                         and self.emissor.emitir("fala_nivel", v=round(v, 3)))
+        self._ditas += 1
         self._locutor.dizer(s.texto, (bloco, s.ate))
 
     def _trecho_do_locutor(self, texto: str, dur: float, atraso: float) -> None:
@@ -789,6 +798,8 @@ class Ciclo:
         for tipo, valor in loc.avisos():
             if tipo == "comecou":
                 bloco, ate = valor
+                if ate is not None:
+                    self._comecadas += 1
                 if ate is None:
                     self._soltar(bloco)
                 else:
@@ -802,6 +813,7 @@ class Ciclo:
                                     pcm=base64.b64encode(valor.pcm).decode("ascii"))
             elif tipo == "acabou":
                 self._locutor = None
+                self._ditas = self._comecadas = 0
                 if self._locutor_corpo is None:
                     time.sleep(self.guarda_s)
                     self.portao.abrir_portao()
@@ -844,6 +856,10 @@ class Ciclo:
         if self.pediu_pausar():
             return self._pausa_do_botao()
         return False
+
+    def _voz_carregando(self) -> bool:
+        """Tem fala que ainda não começou a tocar? (chamado da thread do agente)"""
+        return self._segurada is not None or self._sintetizando or self._ditas > self._comecadas
 
     def _descartar_falas(self) -> None:
         """Parou (para, peraí, ❚❚, ✕): as falas da tarefa que ainda iam sair não saem
