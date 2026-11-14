@@ -127,7 +127,11 @@ def main() -> int:
             os.kill(int(dbus_pid), 15)
         except Exception:
             pass
-        shutil.rmtree(run, ignore_errors=True); shutil.rmtree(casa, ignore_errors=True)
+        for pasta in (run, casa):     # o dbus do teste monta o portal (FUSE) ali dentro
+            try:
+                shutil.rmtree(pasta, ignore_errors=True)
+            except OSError:
+                pass
     print(f"\n{ok} passaram, {falhou} falharam")
     return 1 if falhou else 0
 

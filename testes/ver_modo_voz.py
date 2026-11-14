@@ -140,6 +140,26 @@ def main() -> int:
         colher(2.0)
         checa("o pop-up fechou", "NOVA · Palco" not in janelas(), janelas())
 
+        print("-- enquete no palco (13/11): a prévia e depois enviada --")
+        from jarvis.agente.ferramentas import qml_da_enquete
+        ev(ev="palco", acao="mostrar", id="enquete-106", onde="direita", chave="enq1",
+           qml=qml_da_enquete("106🤍", "Qual dia fica melhor pra prova?", ["Quinta", "Sexta", "Tanto faz"], previa=True))
+        colher(2.5)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1920x1080", "-i", TELA,
+                        "-frames:v", "1", str(saida / "enquete-previa.png")])
+        ev(ev="palco", acao="mostrar", id="enquete-106", onde="direita", chave="enq2",
+           qml=qml_da_enquete("106🤍", "Qual dia fica melhor pra prova?",
+                              [{"texto": "Quinta", "quem": ["Ana", "Bruno"]}, {"texto": "Sexta", "quem": ["Léo"]},
+                               {"texto": "Tanto faz", "quem": []}], meu_voto=["Sexta"]))
+        colher(2.5)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1920x1080", "-i", TELA,
+                        "-frames:v", "1", str(saida / "enquete-votos.png")])
+        checa("a enquete aparece no palco", "NOVA · Palco" in janelas(), janelas())
+        log = (saida / "interface.log").read_text(errors="replace")
+        checa("e o QML da enquete não deu erro", "Enquete" not in log or "rror" not in log, log[-400:])
+        ev(ev="palco", acao="fechar", id="enquete-106")
+        colher(1.5)
+
         print("-- pausa: legenda some, sem texto e sem amarelo --")
         ev(ev="estado", estado="falando")
         ev(ev="fala_trecho", texto="Então, os três SSDs que eu achei são bem diferentes no preço e na velocidade…", dur=5)

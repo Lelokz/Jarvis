@@ -22,6 +22,7 @@ para uso pessoal e leve, e foi aceito pelo Léo.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -282,7 +283,7 @@ class WhatsApp:
 
         for jid, nome in self._consultar(
                 "SELECT jid, name FROM chats ORDER BY last_message_time DESC"):
-            if not _conversa_que_avisa(jid, self.avisar_grupos if grupos is None else grupos):
+            if not _conversa_que_avisa(jid, self.avisar_grupos):
                 continue
             n = self.nome_de(jid, nome)
             k = chave(jid)
@@ -382,3 +383,113 @@ class WhatsApp:
         ok = bool(dados.get("success", r.ok))
         self.ultimo_id = str(dados.get("id") or "")  # o id da mensagem enviada (ponte de 09/11/2026)
         return ok, str(dados.get("message") or "")
+
+    # -- enquetes e contatos (13/11/2026) ---------------------------------------
+    #
+    # A ponte guarda a enquete (pergunta, opções) na tabela `enquetes` e o último
+    # voto de cada pessoa em `votos` (abertos por ela com a chave da enquete).
+    # Ponte antiga (sem as tabelas) = nenhuma enquete, sem erro.
+
+    def enquetes(self, jid: str, quantas: int = 5) -> list[Enquete]:
+        """As últimas enquetes da conversa, a mais nova primeiro, com os votos."""
+        if _e_teste(jid):
+            return list(reversed(_enquetes_teste))[:quantas]
+        jids = [jid] if jid.endswith("@g.us") else self._jids_da_pessoa(jid)
+        marcas = ",".join("?" * len(jids))
+        try:
+            linhas = self._consultar(
+                f"SELECT id, chat_jid, pergunta, opcoes, multipla, criador, de_mim, quando FROM enquetes "
+                f"WHERE chat_jid IN ({marcas}) ORDER BY quando DESC LIMIT ?", (*jids, quantas))
+            saida = []
+            for id_, chat, pergunta, opcoes, multipla, criador, de_mim, quando in linhas:
+                votos: dict[str, list[str]] = {o: [] for o in json.loads(opcoes or "[]")}
+                for eleitor, escolhas in self._consultar(
+                        "SELECT eleitor, opcoes FROM votos WHERE enquete_id = ? AND chat_jid = ?", (id_, chat)):
+                    quem = "Léo" if eleitor == "eu" or self._sou_eu(eleitor) else self.nome_de(self._jid_de(eleitor))
+                    for o in json.loads(escolhas or "[]"):
+                        votos.setdefault(o, []).append(quem)
+                autor = "Léo" if de_mim else self.nome_de(self._jid_de(criador or ""))
+                saida.append(Enquete(id_, chat, pergunta or "", votos, bool(multipla), autor, self._quando(quando)))
+            return saida
+        except sqlite3.Error:
+            return []
+
+    def _jid_de(self, usuario: str) -> str:
+        """O banco das enquetes guarda só o "user" (telefone ou LID)."""
+        return usuario + ("@lid" if usuario in self._nomes()[0] else "@s.whatsapp.net")
+
+    def _sou_eu(self, usuario: str) -> bool:
+        meu = self.meu_jid().split("@")[0]
+        lid_pn, _, _ = self._nomes()
+        return bool(meu) and (usuario == meu or lid_pn.get(usuario) == meu)
+
+    def _postar(self, rota: str, corpo: dict) -> tuple[bool, str]:
+        try:
+            r = requests.post(self.api.rsplit("/", 1)[0] + "/" + rota, json=corpo, timeout=20)
+            dados = r.json() if r.content else {}
+        except (requests.RequestException, ValueError) as e:
+            return False, f"a ponte do WhatsApp não respondeu ({e.__class__.__name__})"
+        if r.status_code == 404:
+            return False, "a ponte ainda é a antiga (falta religar a ponte nova)"
+        self.ultimo_id = str(dados.get("id") or "")
+        return bool(dados.get("success", r.ok)), str(dados.get("message") or "")
+
+    def enviar_enquete(self, jid: str, pergunta: str, opcoes: list[str], multipla: bool = False) -> tuple[bool, str]:
+        if _e_teste(jid):
+            _enquetes_teste.append(Enquete(f"teste-{len(_enquetes_teste)}", TESTE_JID, pergunta,
+                                           {o: [] for o in opcoes}, multipla, "Léo", dt.datetime.now()))
+            _teste.append((dt.datetime.now(), texto_da_enquete(pergunta, opcoes, multipla), True))
+            return True, ""
+        return self._postar("poll", {"recipient": jid, "pergunta": pergunta, "opcoes": opcoes, "multipla": multipla})
+
+    def votar(self, chat: str, id_enquete: str, opcoes: list[str]) -> tuple[bool, str]:
+        if _e_teste(chat):
+            for e in _enquetes_teste:
+                if e.id == id_enquete:
+                    for lista in e.votos.values():
+                        if "Léo" in lista:
+                            lista.remove("Léo")
+                    for o in opcoes:
+                        e.votos.setdefault(o, []).append("Léo")
+                    return True, ""
+            return False, "não conheço essa enquete"
+        return self._postar("vote", {"chat": chat, "id": id_enquete, "opcoes": opcoes})
+
+    def telefone_de(self, jid: str) -> str:
+        """O telefone (só dígitos) de um contato, pra mandar o cartão dele."""
+        usuario, _, servidor = jid.partition("@")
+        if servidor == "lid":
+            usuario = self._nomes()[0].get(usuario, "")
+        return usuario if usuario.isdigit() and len(usuario) >= 10 else ""
+
+    def enviar_contato(self, jid: str, nome: str, telefone: str) -> tuple[bool, str]:
+        if _e_teste(jid):
+            _teste.append((dt.datetime.now(), f"👤 Contato: {nome}", True))
+            return True, ""
+        return self._postar("contact", {"recipient": jid, "nome": nome, "telefone": telefone})
+
+
+@dataclass
+class Enquete:
+    id: str
+    chat: str
+    pergunta: str
+    votos: dict          # opção -> [nomes de quem votou], na ordem das opções
+    multipla: bool
+    autor: str
+    quando: dt.datetime
+
+    def resumo(self) -> str:
+        total = len({n for v in self.votos.values() for n in v})
+        partes = [f"{o}: {len(v)}" + (f" ({', '.join(v)})" if v else "") for o, v in self.votos.items()]
+        return (f"📊 \"{self.pergunta}\" (de {self.autor}, id={self.id}"
+                + (", pode marcar várias" if self.multipla else "") + f") — {total} votaram — " + "; ".join(partes))
+
+
+def texto_da_enquete(pergunta: str, opcoes: list[str], multipla: bool = False) -> str:
+    """O mesmo texto que a ponte grava no banco para uma enquete."""
+    return "\n".join(["📊 Enquete: " + pergunta] + ["• " + o for o in opcoes]
+                     + (["(pode marcar várias)"] if multipla else []))
+
+
+_enquetes_teste: list[Enquete] = []
