@@ -362,6 +362,9 @@ class Ciclo:
         # ainda não começou a tocar (a gerar, na fila do locutor ou esperando a brecha).
         self._sintetizando = False
         self._ditas = self._comecadas = 0
+        # A NOVA do celular (14/11) e os pedidos dela de pausar a do PC (escolha do Léo).
+        self.lado_cel = None
+        self.pedidos_de_pausa: list = []
         agente.voz_carregando = self._voz_carregando
         # Manda um erro só para quem pediu (a ponte põe aqui; ex.: "nova" no
         # meio de uma tarefa).
@@ -873,6 +876,26 @@ class Ciclo:
         if self.pediu_pausar():
             return self._pausa_do_botao()
         return False
+
+    def passo_cel(self) -> None:
+        """A cada volta do laço: a NOVA do celular, e o "parar a do PC" que ele escolheu lá."""
+        if self.lado_cel is None:
+            return
+        from jarvis import ajudante as _aj
+        while self.pedidos_de_pausa:
+            self.pedidos_de_pausa.pop()
+            if not _aj.PAUSA.is_set():
+                self.registrador.registrar_estado("pausada_pelo_celular")
+                self._pausa_do_botao()
+                self.lado_cel.pausou_o_pc = True
+        self.lado_cel.passo()
+
+    def retomar_o_pc(self) -> None:
+        """A do celular terminou: a do PC continua de onde parou (o ❚❚ de novo)."""
+        from jarvis import ajudante as _aj
+        if _aj.PAUSA.is_set():
+            self.registrador.registrar_estado("continuou_depois_do_celular")
+            self._pausa_do_botao()
 
     def _voz_carregando(self) -> bool:
         """Tem fala que ainda não começou a tocar? (chamado da thread do agente)"""
@@ -1810,6 +1833,11 @@ class Ciclo:
         """Um pedido da ponte. Da janela (sem voz própria), é o texto
         digitado de sempre. De um corpo (o celular), é atendido LÁ: a voz sai
         nele e o PC continua dormindo. Roda na thread de áudio."""
+        # 14/11/2026: do app/relógio é a NOVA do celular, com a conversa dela.
+        if getattr(pedido, "lado", "pc") == "cel" and self.lado_cel is not None \
+                and pedido.tipo in self.lado_cel.TIPOS:
+            self.lado_cel.atender(pedido)
+            return
         if pedido.tipo in ("nova", "continuar"):
             ok = self.agente.nova_conversa() if pedido.tipo == "nova" \
                 else self.agente.continuar_conversa(pedido.valor)
@@ -2135,6 +2163,13 @@ def _montar(cfg: config.Config):
     _partida("wake word", detector_ww.descricao, detector_ww.segundos_de_carga)
 
     transcritor = Transcritor(cfg.stt)
+    # 14/11/2026: a NOVA do celular também transcreve (o áudio do app): uma de cada vez na placa.
+    _transcrever, _trava_do_whisper = transcritor.transcrever, threading.Lock()
+
+    def _transcrever_com_trava(*a, **k):
+        with _trava_do_whisper:
+            return _transcrever(*a, **k)
+    transcritor.transcrever = _transcrever_com_trava
     _partida("Whisper", transcritor.descricao, transcritor.segundos_de_carga)
     _partida("aquecimento", "(1ª inferência, descartada)", transcritor.aquecer())
 
@@ -2424,6 +2459,19 @@ def conversar(cfg: config.Config) -> int:
             ciclo.emitir_cerebro()
             ciclo.emitir_som()
             ciclo.emitir_ajustes()
+            # A NOVA do celular (14/11/2026): o app e o relógio com a conversa DELES, separada
+            # da do PC, e trabalhando ao mesmo tempo (jarvis/lado_celular.py).
+            if ponte is not None:
+                from jarvis.lado_celular import LadoCelular
+                agente_cel = Agente(cfg.agente, cfg.persona.nome, whatsapp=agente.whatsapp, persona_cfg=cfg.persona)
+                agente_cel.lado, agente_cel.no_ajudante = "cel", False
+                agente_cel.cor_friday = agente.cor_friday
+                agente_cel.pc_ocupado = lambda: agente.ocupado
+                agente_cel.pausar_o_pc = lambda: ciclo.pedidos_de_pausa.append(1)
+                ciclo.lado_cel = LadoCelular(agente_cel, emissor, transcritor, lambda: ciclo.voz,
+                                             lambda: getattr(agente, "persona", "jarvis"), registrador, cfg.persona,
+                                             avisar=ponte.avisar, retomar_o_pc=ciclo.retomar_o_pc)
+                threading.Thread(target=agente_cel.iniciar, daemon=True, name="nova-celular").start()
             print(REGUA)
             _linha("dormindo", 'diga "hey Jarvis"  (ctrl+c encerra)')
 
@@ -2525,6 +2573,7 @@ def conversar(cfg: config.Config) -> int:
                 if bloco is not None:
                     ciclo.passo(bloco)
                 ciclo.atender_locutor()
+                ciclo.passo_cel()
                 # O que o Claude devolveu (fala, pergunta, janela). Nunca no
                 # meio de você falando: espera a frase acabar.
                 if not ciclo.vad.falando:
@@ -2557,6 +2606,11 @@ def conversar(cfg: config.Config) -> int:
         # Fecha o Claude Code. A conversa fica salva por ele: ligando de novo
         # em menos de 3 h, ela continua.
         agente.encerrar()
+        if ciclo is not None and getattr(ciclo, "lado_cel", None) is not None:
+            try:
+                ciclo.lado_cel.agente.encerrar()   # a NOVA do celular (14/11)
+            except Exception:  # noqa: BLE001
+                pass
         if ponte is not None:
             ponte.encerrar()
     return 0

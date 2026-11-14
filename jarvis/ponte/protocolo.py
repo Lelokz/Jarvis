@@ -213,6 +213,11 @@ PUBLICOS = frozenset({"sessao", "estado", "nivel", "fala_trecho", "fala_nivel", 
                       "aprovacao", "notificacao", "projetos", "mudancas",
                       # O modo code refeito (etapa 3 do tchan, 11/11/2026).
                       "alteracoes", "desfeito", "terminal", "plano", "contexto"})
+# 14/11/2026: o que é DA CONVERSA vai só pro lado dela (PC ou celular), nunca pros dois.
+# Sem "lado" no evento, é do PC (a janela e a barra).
+DA_CONVERSA = frozenset({"estado", "nivel", "fala_trecho", "fala_nivel", "ajudante", "ajudante_pausa",
+                         "palco", "voce_disse", "jarvis_disse", "mostrar", "atividade",
+                         "conversa_atual", "escrevendo"})
 ESTADOS = ("dormindo", "ouvindo", "escutando", "pensando", "falando")
 PEDIDOS = frozenset({"ola", "falar", "memoria", "ouvir",
                      "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante", "entrar_ajudante", "fechar_barra", "palco_resultado", "whats_escrever",

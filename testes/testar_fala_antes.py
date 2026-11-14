@@ -40,7 +40,7 @@ def checa(nome, cond, detalhe=""):
 
 
 def falso(carregando=lambda: False, vistas=("t1",)):
-    return types.SimpleNamespace(saidas=queue.Queue(), voz_carregando=carregando,
+    return types.SimpleNamespace(saidas=queue.Queue(), voz_carregando=carregando, lado="pc",
                                  _ferramentas_vistas=set(vistas))
 
 

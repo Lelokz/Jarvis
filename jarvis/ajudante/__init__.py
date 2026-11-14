@@ -24,6 +24,23 @@ import threading
 # o "continua", que manda ela seguir dali.
 PAUSA = threading.Event()
 
+# 14/11/2026: duas NOVAs (a do PC e a do celular), um cursor só. Quem usou a tela por
+# último e quando: se a outra está no meio de uma tarefa na tela, ela não atropela.
+USO: dict[str, float] = {"pc": 0.0, "cel": 0.0}
+TELA_EM_USO_S = 20.0
+
+
+def usei(lado: str) -> None:
+    import time
+    USO[lado] = time.monotonic()
+
+
+def outro_usando(lado: str) -> bool:
+    """A outra NOVA mexeu na tela agora há pouco (está no meio de uma tarefa)?"""
+    import time
+    outro = "cel" if lado == "pc" else "pc"
+    return time.monotonic() - USO.get(outro, 0.0) < TELA_EM_USO_S
+
 LARGURA_FOTO = 1280          # a foto que o cérebro vê (a tela de verdade é maior)
 RAIZ = Path(__file__).resolve().parents[2]
 
@@ -82,11 +99,12 @@ def foto() -> tuple[bytes, float]:
     return bytes(buf.data()), escala
 
 
-def fazer(acoes: list[dict], escala: float) -> list[str]:
-    """Várias ações seguidas, com as coordenadas da FOTO. Devolve um resumo do que fez."""
+def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
+    """Várias ações seguidas, com as coordenadas da FOTO. Devolve um resumo do que fez.
+    A PAUSA (❚❚, peraí) é da NOVA do PC; a do celular segue (14/11)."""
     feito = []
     for a in acoes:
-        if PAUSA.is_set():       # "pausa": para aqui (13/11; antes ficava esperando e travava a tarefa)
+        if PAUSA.is_set() and lado == "pc":       # "pausa": para aqui (13/11; antes ficava esperando e travava a tarefa)
             feito.append("O Léo disse 'peraí' aqui: o resto não foi feito. Pare e fique quieta; a próxima fala dele manda.")
             break
         if "clicar" in a or "clicar_duplo" in a or "clicar_direito" in a or "apontar" in a:

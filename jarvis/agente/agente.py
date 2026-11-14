@@ -353,6 +353,11 @@ class Agente:
         # (assistente) diz se tem fala que ainda não começou a tocar; as ferramentas
         # que o Claude já mandou ficam marcadas aqui (o porteiro espera o texto antes).
         self.voz_carregando = lambda: False
+        # 14/11/2026: "pc" (voz, barra, janela) ou "cel" (o app e o relógio: a NOVA do celular,
+        # com a conversa dela). Do celular dá pra pausar a do PC (escolha do Léo).
+        self.lado = "pc"
+        self.pausar_o_pc = None
+        self.pc_ocupado = lambda: False
         self._ferramentas_vistas: set[str] = set()
         # Os dois cérebros (config [agente] modelo_rapido): o rápido atende; o
         # pedido pesado ele passa para o forte (ferramenta chamar_o_opus).
@@ -448,6 +453,9 @@ class Agente:
             dormir=self._dormir,
             casa=self.casa,
             sessao_atual=lambda: self.sessao or "",
+            lado=self.lado,
+            pausar_o_pc=self.pausar_o_pc,
+            pc_ocupado=self.pc_ocupado,
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()
@@ -491,7 +499,7 @@ class Agente:
 
     def _mostrar(self, titulo: str, texto: str) -> None:
         """13/11: no Modo Voz a janela está escondida; o que ia pra ela vai pro palco."""
-        if self.no_ajudante:
+        if self.no_ajudante and self.lado == "pc":
             from jarvis import palco
             self._palco({"acao": "mostrar", "id": "mostrar", "onde": "esquerda", "qml": palco.nota(titulo, texto)})
         else:
@@ -698,7 +706,12 @@ class Agente:
         if self.nota_ajudante:
             modo += ", " + self.nota_ajudante
             self.nota_ajudante = ""
-        if self.no_ajudante:
+        if self.lado == "cel":
+            modo += (", PELO CELULAR (o app: esta conversa é só do celular, separada da do PC): o que "
+                     "for pra ele VER vai pela mostrar (aparece no app); nada de palco (ele pode estar longe "
+                     "do PC). Se ele pedir algo NO PC, você faz com tela_olhar/tela_fazer e o teu cursor, "
+                     "igual no PC; nada de comando pra abrir coisa")
+        elif self.no_ajudante:
             modo += (", MODO VOZ (o padrão; você JÁ está nele, não há nada pra ligar): o que for no PC "
                      "(abrir programa, site, música, pasta) é com tela_olhar/tela_fazer e o TEU cursor, "
                      "clicando como uma pessoa; nada de comando pra abrir coisa; o que for pra ele VER "
@@ -1221,7 +1234,7 @@ class Agente:
         # Pausada no Modo Ajudante (13/11): a tela é proibida até o "continua". Antes a
         # ferramenta ficava esperando aqui e a tarefa travava: o Léo falava e ninguém ouvia.
         from jarvis import ajudante as _aj
-        if _aj.PAUSA.is_set() and str(entrada.get("tool_name") or "").endswith("tela_fazer"):
+        if self.lado == "pc" and _aj.PAUSA.is_set() and str(entrada.get("tool_name") or "").endswith("tela_fazer"):
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
                 "permissionDecisionReason": "O Léo disse 'peraí' agora: pare aqui e fique quieta. "
@@ -1235,7 +1248,7 @@ class Agente:
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
                 "permissionDecisionReason": "Use a ferramenta whatsapp_mandar (ela manda arquivo "
                                             "também, no campo `arquivo`), nunca a ponte direto."}}
-        if terminal and self.no_ajudante and _ABRE_COISA.search(comando):
+        if terminal and (self.no_ajudante or self.lado == "cel") and _ABRE_COISA.search(comando):
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
                 "permissionDecisionReason": "Modo Voz ligado: o Léo quer VER você fazer. Abra pela "
@@ -1292,7 +1305,7 @@ class Agente:
         while id_ferramenta and id_ferramenta not in self._ferramentas_vistas and time.monotonic() < ate_ver:
             await asyncio.sleep(0.03)
         # 2. A voz dessa fala começou a tocar?
-        while time.monotonic() < fim and not _aj.PAUSA.is_set():
+        while time.monotonic() < fim and not (self.lado == "pc" and _aj.PAUSA.is_set()):
             with self.saidas.mutex:
                 na_fila = any(x.tipo in ("frase", "falar") and x.texto for x in self.saidas.queue)
             if not na_fila and not self.voz_carregando():

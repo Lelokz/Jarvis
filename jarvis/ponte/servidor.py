@@ -18,6 +18,8 @@ seguro para duas threads.
 
 from __future__ import annotations
 
+import dataclasses
+
 import itertools
 import json
 import os
@@ -55,6 +57,9 @@ class Pedido:
     voz: bool = False  # a resposta sai NELE (o celular), não no PC
     anexos: tuple[str, ...] = ()  # fotos/vídeos/arquivos do celular, já no PC
     mudo: bool = False  # o celular está no mudo: resposta só em texto
+    # 14/11/2026: de que lado veio. "pc" = a janela/barra (a NOVA do PC); "cel" = o app e o
+    # relógio, que têm a SUA conversa (a NOVA do celular), separada da do PC.
+    lado: str = "pc"
 
 
 @dataclass(eq=False)
@@ -93,6 +98,8 @@ class Servidor:
         self.fila_max = max(8, int(fila_max))
         self._sessao = {"ev": "sessao", **sessao}
         self._ultimo_estado: dict[str, Any] | None = None
+        self._estado_cel: dict[str, Any] | None = None     # 14/11: o estado da NOVA do celular
+        self._lado_de: dict[int, str] = {}                 # id do cliente -> "pc" | "cel"
         self._ultimo_aviso: dict[str, Any] | None = None
         self._ultimo_cerebro: dict[str, Any] | None = None
         self._ultimo_som: dict[str, Any] | None = None
@@ -104,6 +111,7 @@ class Servidor:
         self._ultimo_contexto: dict[str, Any] | None = None
         self._terminal: deque = deque(maxlen=80)
         self._conversa_atual: str = ""
+        self._conversa_cel: str = ""
         # Quem responde os pedidos "memoria", "conversas" e "abrir" (o
         # assistente põe aqui). Só leem arquivos: rodam na thread da ponte.
         self.provedor_memoria = None
@@ -121,6 +129,7 @@ class Servidor:
         # uma segunda fonte da mesma verdade, e obrigaria a ponte a conhecer o
         # formato do registro.py.
         self._falas: deque[dict[str, Any]] = deque(maxlen=protocolo.MAX_HISTORICO)
+        self._falas_cel: deque[dict[str, Any]] = deque(maxlen=protocolo.MAX_HISTORICO)
 
         self._clientes: dict[int, _Cliente] = {}
         self._trava = threading.Lock()
@@ -254,7 +263,22 @@ class Servidor:
         tipo = evento.get("ev")
         if tipo not in protocolo.PUBLICOS:
             return
-        if tipo == "estado":
+        # 14/11/2026: a conversa é de UM lado. O que é da NOVA do celular vem com lado="cel";
+        # o resto da conversa é do PC (a janela e a barra). Antes ia tudo pra todo mundo e o
+        # app tocava a voz do que ele falava na janela.
+        lado = evento.get("lado") or ("pc" if tipo in protocolo.DA_CONVERSA else "")
+        if lado == "cel":
+            if tipo == "estado":
+                self._estado_cel = evento
+            elif tipo == "conversa_atual":
+                self._conversa_cel = str(evento.get("id") or "")
+                self._falas_cel.clear()
+                for f in evento.get("falas") or []:
+                    if f.get("quem") in ("voce", "jarvis", "painel"):
+                        self._falas_cel.append(f)
+            elif tipo in ("voce_disse", "jarvis_disse", "mostrar"):
+                self._guardar_fala(evento, self._falas_cel)
+        elif tipo == "estado":
             # Guardado mesmo sem cliente: quem conectar depois precisa saber
             # onde o Jarvis está, e não esperar a próxima mudança.
             self._ultimo_estado = evento
@@ -299,7 +323,7 @@ class Servidor:
             # justamente para o tempo em que não havia ninguém conectado.
             # 13/11: aviso de WhatsApp não é fala da conversa (vai pro palco).
             if not str(evento.get("acao") or "").startswith("whatsapp"):
-                self._guardar_fala(evento)
+                self._guardar_fala(evento, self._falas)
         if not self._clientes:
             return
         dados = protocolo.codificar(evento)
@@ -307,6 +331,8 @@ class Servidor:
             for cliente in self._clientes.values():
                 # A voz vai só para o corpo que pediu, e só se ele quer voz.
                 if tipo == "voz" and (cliente.id != evento.get("para") or not cliente.quer_voz):
+                    continue
+                if lado and tipo != "voz" and lado != self._lado(cliente):
                     continue
                 # A conversa inteira e o texto em pedaços são para a janela; o
                 # corpo (celular) não usa.
@@ -317,7 +343,12 @@ class Servidor:
                     self._enfileirar(cliente, tipo, dados)
         self._acordar()
 
-    def _guardar_fala(self, evento: dict[str, Any]) -> None:
+    @staticmethod
+    def _lado(cliente: _Cliente) -> str:
+        """O app e o relógio (os corpos com voz) são o lado do celular; o resto, o PC."""
+        return "cel" if cliente.quer_voz else "pc"
+
+    def _guardar_fala(self, evento: dict[str, Any], falas: deque) -> None:
         quem = {"voce_disse": "voce", "jarvis_disse": "jarvis"}.get(evento["ev"], "painel")
         fala = {
             "quem": quem,
@@ -333,13 +364,15 @@ class Servidor:
             fala["perguntando"] = bool(evento.get("perguntando"))
             if evento.get("opcoes"):
                 fala["opcoes"] = list(evento["opcoes"])
-        self._falas.append(fala)
+        falas.append(fala)
 
     def proximo_pedido(self) -> Pedido | None:
         try:
-            return self._pedidos.get_nowait()
+            p = self._pedidos.get_nowait()
         except queue.Empty:
             return None
+        lado = self._lado_de.get(p.cliente, "pc")
+        return p if p.lado == lado else dataclasses.replace(p, lado=lado)
 
     def proximo_texto(self) -> str | None:
         """Só o texto do próximo pedido (os testes antigos e o eco usam)."""
@@ -455,9 +488,13 @@ class Servidor:
             cliente.quer_voz = dados.get("voz", False)
             cliente.quer_janela = dados.get("janela", False) or not cliente.quer_voz
             cliente.quem = dados.get("quem", "")
+            cel = self._lado(cliente) == "cel"
+            self._lado_de[cliente.id] = "cel" if cel else "pc"
             self._direto(cliente, {**self._sessao, "id": cliente.id})
-            if self._ultimo_estado is not None:
-                self._direto(cliente, self._ultimo_estado)
+            estado = (self._estado_cel or {"ev": "estado", "estado": "ouvindo", "lado": "cel"}) if cel \
+                else self._ultimo_estado
+            if estado is not None:
+                self._direto(cliente, estado)
             if self._ultimo_aviso is not None:
                 self._direto(cliente, self._ultimo_aviso)
             if self._ultimo_cerebro is not None:
@@ -468,8 +505,9 @@ class Servidor:
                 self._direto(cliente, self._ultimo_ajustes)
             if self._ultimo_uso is not None and cliente.quer_janela:
                 self._direto(cliente, self._ultimo_uso)
-            if self._conversa_atual and cliente.quer_janela:
-                self._direto(cliente, {"ev": "conversa_atual", "id": self._conversa_atual})
+            conversa = self._conversa_cel if cel else self._conversa_atual
+            if conversa and cliente.quer_janela:
+                self._direto(cliente, {"ev": "conversa_atual", "id": conversa})
             for ev in ([self._ultimo_plano, self._ultimo_contexto] + list(self._terminal)):
                 if ev is not None:
                     self._direto(cliente, ev)
@@ -477,7 +515,7 @@ class Servidor:
             if quantas:
                 # Devolve o que TEM, e não o que foi pedido: o anel pode ter
                 # menos, e prometer o número do pedido seria mentira.
-                falas = list(self._falas)[-quantas:]
+                falas = list(self._falas_cel if cel else self._falas)[-quantas:]
                 self._direto(cliente, {"ev": "historico", "falas": falas})
         elif tipo == "falar":
             self._pedidos.put(Pedido("falar", dados["texto"], cliente.id, cliente.quer_voz,
@@ -527,7 +565,7 @@ class Servidor:
                 return
             self._direto(cliente, {"ev": "conversa", "id": dados["id"], "falas": falas})
         elif tipo in ("renomear", "apagar", "fixar"):
-            if tipo == "apagar" and dados["id"] == self._conversa_atual:
+            if tipo == "apagar" and dados["id"] in (self._conversa_atual, self._conversa_cel):
                 self._direto(cliente, {"ev": "erro", "motivo": "Essa é a conversa de agora: "
                                        "começa um chat novo antes de apagar ela."})
                 return

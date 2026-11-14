@@ -47,7 +47,9 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                    ajudante: Callable[[bool], None] | None = None,
                    palco: Callable[[dict], str] | None = None,
                    dormir: Callable[[], str] | None = None,
-                   casa: Path | None = None, sessao_atual: Callable[[], str] | None = None):
+                   casa: Path | None = None, sessao_atual: Callable[[], str] | None = None,
+                   lado: str = "pc", pausar_o_pc: Callable[[], None] | None = None,
+                   pc_ocupado: Callable[[], bool] | None = None):
     """`falas_do_pedido()` devolve o que o Léo falou desde que a tarefa começou.
     `chamar_o_opus(motivo)`: passa o pedido do modelo rápido para o forte."""
 
@@ -191,7 +193,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
         ferramentas += [_contatos, _conversa, _mandar] + _ferramentas_de_enquete(
             whatsapp, _ligado, falas_do_pedido, ao_mandar, palco)
 
-    ferramentas += _ferramentas_da_tela(cor_do_cursor, falas_do_pedido)
+    ferramentas += _ferramentas_da_tela(cor_do_cursor, falas_do_pedido, lado, pausar_o_pc,
+                                        pc_ocupado or (lambda: False))
     if ajudante is not None:
         @tool("trocar_modo",
               "Troca entre os DOIS modos da NOVA. MODO VOZ = o normal, SEMPRE (a barra embaixo, os pop-ups do "
@@ -437,10 +440,27 @@ def _ferramentas_de_lembrar(casa: Path, sessao_atual) -> list:
     return [_antigas, _ler]
 
 
-def _ferramentas_da_tela(cor_do_cursor, falas_do_pedido=lambda: []) -> list:
+def _ferramentas_da_tela(cor_do_cursor, falas_do_pedido=lambda: [], lado: str = "pc",
+                         pausar_o_pc=None, pc_ocupado=lambda: False) -> list:
     import base64
 
-    estado = {"escala": 1.5}
+    estado = {"escala": 1.5, "liberada": 0.0}   # liberada: até quando a tela é dela (escolha do Léo)
+    outro_nome = "a NOVA do celular" if lado == "pc" else "a NOVA do PC"
+
+    def _conflito() -> dict | None:
+        """14/11 (pedido do Léo): a outra NOVA está no meio de algo na tela. Do celular,
+        pergunta: esperar ela terminar, ou pausar a do PC, fazer o teu e depois ela continua."""
+        from jarvis import ajudante
+        import time
+        if time.monotonic() < estado["liberada"] or not ajudante.outro_usando(lado):
+            return None
+        if lado == "cel":
+            return _texto("Barrado, nada foi feito: " + outro_nome + " está mexendo na tela do PC agora, numa "
+                          "tarefa dela. Pergunte ao Léo com AskUserQuestion, curto: 'A NOVA do PC tá fazendo uma "
+                          "coisa na tela. Espero ela terminar, ou paro a dela, faço o teu e depois ela continua?' "
+                          "(opções: 'Esperar' e 'Parar a dela'). Depois chame tela_do_pc com a escolha.", True)
+        return _texto("Barrado, nada foi feito: " + outro_nome + " está usando a tela agora (o Léo pediu pelo "
+                      "celular). Espere uns segundos e tente de novo; não fale disso a não ser que demore.", True)
 
     def _foto(texto: str = "") -> dict[str, Any]:
         from jarvis import ajudante
@@ -454,6 +474,9 @@ def _ferramentas_da_tela(cor_do_cursor, falas_do_pedido=lambda: []) -> list:
           "Foto da tela do PC agora (1280 de largura; use ESSAS coordenadas na tela_fazer). "
           "Use quando o Léo pedir pra você fazer algo no PC dele ou mostrar onde clicar. " + REGRAS_DA_TELA, {})
     async def _olhar(_args):
+        bloqueio = _conflito()
+        if bloqueio is not None:
+            return bloqueio
         try:
             if cor_do_cursor:
                 from jarvis import ajudante
@@ -481,16 +504,45 @@ def _ferramentas_da_tela(cor_do_cursor, falas_do_pedido=lambda: []) -> list:
                           "você fazer como uma pessoa. Na barra do navegador digite SÓ o nome do site "
                           "(ex.: youtube.com) e Enter; depois clique na caixa de pesquisa DO SITE, digite o "
                           "que procura, Enter, e clique no resultado.", True)
+        bloqueio = _conflito()
+        if bloqueio is not None:
+            return bloqueio
+        ajudante.usei(lado)
         try:
             if cor_do_cursor:      # 13/11: sem olhar antes, a cor ficava a de quando subiu (azul)
                 await asyncio.to_thread(ajudante.cor, cor_do_cursor())
-            feito = await asyncio.to_thread(ajudante.fazer, acoes, estado["escala"])
+            feito = await asyncio.to_thread(ajudante.fazer, acoes, estado["escala"], lado)
+            ajudante.usei(lado)
             await asyncio.sleep(0.4)
             return _foto("Feito:\n" + "\n".join(feito) + "\nA tela agora:")
         except Exception as e:  # noqa: BLE001
             return _texto(f"As ações pararam: {e}", True)
 
-    return [_olhar, _fazer]
+    feitas = [_olhar, _fazer]
+    if lado == "cel" and pausar_o_pc is not None:
+        @tool("tela_do_pc",
+              "Depois de perguntar ao Léo (a NOVA do PC estava usando a tela): escolha=\"esperar\" espera ela "
+              "terminar (até uns minutos) e libera a tela pra você; escolha=\"parar\" pausa a do PC agora "
+              "(ela continua sozinha quando você terminar) e libera a tela pra você.",
+              {"escolha": str})
+        async def _tela_do_pc(args):
+            import asyncio
+            import time
+            from jarvis import ajudante
+            escolha = str(args.get("escolha") or "").strip().lower()
+            if escolha.startswith("par"):
+                pausar_o_pc()
+                await asyncio.sleep(1.0)
+            elif escolha.startswith("esp"):
+                fim = time.monotonic() + 600
+                while time.monotonic() < fim and (pc_ocupado() or ajudante.outro_usando(lado)):
+                    await asyncio.sleep(1.0)
+            else:
+                return _texto("escolha tem que ser \"esperar\" ou \"parar\".", True)
+            estado["liberada"] = time.monotonic() + 600
+            return _texto("A tela é tua agora: siga o pedido dele.")
+        feitas.append(_tela_do_pc)
+    return feitas
 
 
 # O palco (13/11/2026): ela DESENHA na tela do Léo o que quer mostrar, em QML

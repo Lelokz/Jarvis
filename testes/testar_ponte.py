@@ -613,12 +613,16 @@ def rodar_janela(base: Path) -> None:
     app = Conexao(caminho)
     app.enviar({"pedir": "ola", "voz": True, "janela": True, "historico": 10})
     evs_app = [e["ev"] for e in app.ler(5)]
-    checa("o app do celular (corpo com janela) recebe o uso e a conversa",
-          "uso" in evs_app and "conversa_atual" in evs_app, str(evs_app))
+    checa("o app do celular recebe o uso, mas NÃO a conversa do PC (14/11: separados)",
+          "uso" in evs_app and "conversa_atual" not in evs_app, str(evs_app))
     srv.receber({"ev": "escrevendo", "bloco": 1, "delta": "oi"})
-    checa("e o texto em pedaços", any(e["ev"] == "escrevendo" for e in app.ler(1)))
+    checa("o texto em pedaços do PC não vai pro app", all(e["ev"] != "escrevendo" for e in app.ler(1, timeout=0.4)))
     checa("o relógio não", all(e["ev"] != "escrevendo" for e in celular.ler(1, timeout=0.4)))
-    janela.ler(1)  # a janela também recebeu o pedaço
+    janela.ler(1)  # a janela recebeu o pedaço
+    srv.receber({"ev": "jarvis_disse", "texto": "só no celular", "lado": "cel"})
+    checa("a fala da NOVA do celular vai pro app", any(e.get("texto") == "só no celular" for e in app.ler(1)))
+    checa("e não vai pra janela", all(e.get("texto") != "só no celular" for e in janela.ler(1, timeout=0.4)))
+    checa("o relógio é do lado do celular: recebe também", any(e.get("texto") == "só no celular" for e in celular.ler(1)))
     app.fechar()
     janela.enviar({"pedir": "conversas"})
     r = janela.ler(1)
