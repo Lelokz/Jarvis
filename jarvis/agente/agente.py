@@ -401,6 +401,10 @@ class Agente:
         # O índice das conversas antigas (14/11/2026), já pronto quando ele perguntar "lembra?".
         from jarvis.agente import lembrar
         threading.Thread(target=lambda: lembrar.conversas(self.casa), daemon=True, name="lembrar").start()
+        # A memória automática (14/11/2026): o que ficou sem ler das conversas recentes.
+        from jarvis.agente import anotador
+        from jarvis.agente.triagem import pensar_com_sonnet
+        anotador.em_dia(self.casa, pensar_com_sonnet(self.binario, "sonnet"))
         # Cada vez que o Jarvis liga é um chat novo (pedido do Léo, 22/10/2026,
         # com a janela nova: as conversas antigas ficam na barra lateral e dá
         # para voltar a qualquer uma). Antes ele continuava a de menos de 3 h.

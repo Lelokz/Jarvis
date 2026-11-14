@@ -477,6 +477,23 @@ class Ciclo:
         self._contexto = ""
         self._ctx_whats = None
         self._mudar_estado("dormindo")
+        self._anotar()
+
+    def _anotar(self) -> None:
+        """A memória automática (14/11/2026): a conversa parou, o anotador lê o pedaço novo
+        em segundo plano e guarda sozinho o que vale lembrar (jarvis/agente/anotador.py)."""
+        sessao = getattr(self.agente, "sessao", None)
+        binario = getattr(self.agente, "binario", None)
+        if not sessao or not binario or getattr(self.agente, "casa", None) is None:
+            return
+        from jarvis.agente import anotador
+        from jarvis.agente.triagem import pensar_com_sonnet
+
+        def guardou(feitos: list[str]) -> None:
+            if feitos:
+                self.registrador.registrar_estado("memoria_automatica", itens=len(feitos))
+                print(f"  anotador: guardou {len(feitos)} coisa(s)", flush=True)
+        anotador.anotar_depois(self.agente.casa, sessao, pensar_com_sonnet(binario, "sonnet"), guardou)
         self.emissor.emitir("dormiu", motivo=motivo)
         self.registrador.registrar_estado("dormiu", motivo=motivo)
 

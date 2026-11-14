@@ -62,6 +62,7 @@ Item {
         case "pessoa":   return "Pessoa";
         case "rotina":   return "Rotina: fala o nome ou toca em Rodar";
         case "whatsapp": return "O que a NOVA te avisa do WhatsApp";
+        case "guardado": return "O que ela guardou sozinha das conversas";
         default:         return "";
         }
     }
@@ -73,6 +74,7 @@ Item {
         case "pessoa":   return "👤";
         case "rotina":   return "↻";
         case "whatsapp": return "💬";
+        case "guardado": return "📌";
         default:         return "•";
         }
     }

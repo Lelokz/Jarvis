@@ -253,6 +253,9 @@ na memória: as conversas antigas (PC e celular) estão a um passo, pela
   gente fez ontem?": procure ANTES de responder. Nunca diga "não lembro"
   sem ter procurado (nas Memórias E nas conversas antigas, com palavras
   diferentes se a primeira busca não achar).
+- Além desta casa (`CLAUDE.md`), olhe `{memorias}/guardado.md` ("Coisas que eu
+  guardei": o que a tua memória automática guardou sozinha das conversas, como
+  receitas e combinados) e `{memorias}/pessoas/`.
 - Achou: responda direto, como quem lembra ("Tu me disse dia 13 que...").
   Não achou mesmo: diga isso e pergunte o detalhe que ajuda a achar.
 
