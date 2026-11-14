@@ -17,7 +17,6 @@ import re
 from dataclasses import dataclass, field
 
 from jarvis.agente import triagem as _triagem
-from jarvis.nucleo import midia
 
 
 @dataclass
@@ -95,7 +94,10 @@ class AvisosWhatsApp:
                    if d.grupo else "") + ".]")
         if not falar and not fechar:
             return None
-        ouvir = bool(falar) and not midia.tem_algo_tocando()
+        # 14/11 (o Léo): avisou, ele tem que poder responder NA HORA. Antes, com som tocando
+        # ela avisava e voltava a dormir (5 de 12 avisos de 13/11) e ele tinha que acordá-la de
+        # novo pra falar da mensagem que ela mesma avisou. Se ouvir o vídeo, ela fica calada.
+        ouvir = bool(falar)
         return Aviso(falar, [], ouvir, "\n".join(contexto), nomes, popups, urgente, fechar)
 
     def _mensagem_de_teste(self) -> list:

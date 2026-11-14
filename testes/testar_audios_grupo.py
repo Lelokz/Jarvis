@@ -90,6 +90,7 @@ def main() -> int:
 
     async def atender_falso(jid, persona, chamadas, seguidas=None, recados_da_hora=None):
         atendidos.append((persona, [m.texto for m in chamadas], [m.texto for m in seguidas or []]))
+        g._olhar_se_agiu(jid, "mcp__grupo__responder", chamadas, [])   # 14/11: o 👀 sai quando ela age
     g._atender = atender_falso
 
     print("-- A1. áudio chamando o Jarvis é atendido --")

@@ -231,6 +231,14 @@ def testar_avisos(tmp: Path) -> None:
     checa("chamar: fala curta + pop-up da conversa", aviso and aviso.falar == ["Tua mãe chamou. Responde?"]
           and aviso.popups and aviso.popups[0]["chat"] == "mae@s.whatsapp.net", aviso)
     checa("o contexto leva o jid pra ela responder", aviso and "mae@s.whatsapp.net" in aviso.contexto)
+    checa("avisou: ela fica OUVINDO a resposta (14/11)", aviso and aviso.ouvir is True)
+    from jarvis.nucleo import midia as _midia
+    _tocando, _midia.tem_algo_tocando = _midia.tem_algo_tocando, lambda: True
+    tf.prontas = [T.Decisao("mae@s.whatsapp.net", "Mãe", False, "chamar", fala="Tua mãe de novo.", mensagens=msgs)]
+    aviso = av.checar()
+    _midia.tem_algo_tocando = _tocando
+    checa("com vídeo/música tocando também (antes ela voltava a dormir e ele não respondia)",
+          aviso and aviso.ouvir is True, aviso)
     tf.prontas = [T.Decisao("turma@g.us", "106🤍", True, "chamar", fala="Perguntam da prova. Tu sabe?")]
     aviso = av.checar()
     checa("grupo: fala, sem pop-up, e o contexto pede proatividade", aviso and not aviso.popups

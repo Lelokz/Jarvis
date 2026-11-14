@@ -84,6 +84,11 @@ def chamou(texto: str) -> list[str]:
     return [p for _, p in sorted(achados)]
 
 
+# O que ela usa só pra ENTENDER a conversa (ler a memória, procurar no histórico): não
+# conta como "é comigo" pro 👀 (14/11).
+SO_ENTENDENDO = {"Read", "Grep", "Glob", "LS", "Bash", "ToolSearch", "TodoWrite"}
+
+
 def avisar_sobre(chamadas: list[Msg]) -> bool:
     """Falaram SOBRE ela: avisa o dono só se alguém além dele falou (13/11/2026). O resto
     (ele está no papo com quem falou) é a própria NOVA que entende pela conversa."""
@@ -251,6 +256,15 @@ class GrupoFamilia(threading.Thread):
             for p in PREFIXOS:
                 self._aberta.setdefault((jid, p), {}).pop(m.remetente, None)
             self._aberta[(jid, persona)][m.remetente] = time.time() + CONVERSA_ABERTA_S
+
+    def _olhar_se_agiu(self, jid: str, ferramenta: str, msgs: list[Msg], olhou: list) -> None:
+        """O 👀 na primeira AÇÃO dela (responder, pesquisar, pedir ao dono): ela entendeu que
+        a mensagem é pra ela. "Não era comigo" e ler pra entender não contam (14/11)."""
+        if olhou or ferramenta.endswith("nao_era_comigo") or ferramenta in SO_ENTENDENDO:
+            return
+        olhou.append(True)
+        for m in msgs:
+            self._olhar(jid, m)
 
     def _olhar(self, jid: str, m: Msg) -> None:
         """O 👀: "já li, estou pensando". Sem a ponte nova, só não aparece."""
@@ -428,8 +442,8 @@ class GrupoFamilia(threading.Thread):
                     self._mandar(jid, "Por agora já conversei bastante; daqui a pouco eu volto.", persona)
                 continue
             feitas.append(agora)
-            for m in chamadas:
-                self._olhar(jid, m)
+            # 14/11: o 👀 não sai mais aqui (antes de entender): sai quando ela COMEÇA a agir,
+            # ou seja, entendeu que a mensagem é pra ela (ver `trancar` no _atender).
             asyncio.run(self._atender(jid, persona, chamadas, seguidas=seguidas))
 
     # -- o Claude, trancado --------------------------------------------------------
@@ -491,7 +505,12 @@ class GrupoFamilia(threading.Thread):
 
         casa = memorias.pasta_do_grupo(jid)
 
+        olhou: list[bool] = []
+
         async def trancar(entrada, _id, _ctx) -> dict:
+            # O 👀 (14/11, o Léo: "só quando a mensagem é pra ela, contexto"): na primeira
+            # ação dela que não é o "não era comigo". Só falando DELA = sem olhinhos.
+            self._olhar_se_agiu(jid, str(entrada.get("tool_name") or ""), chamadas + seguidas, olhou)
             motivo = trava_do_grupo(str(entrada.get("tool_name") or ""), entrada.get("tool_input") or {}, casa)
             if motivo is None:
                 return {}

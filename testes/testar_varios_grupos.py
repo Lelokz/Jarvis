@@ -120,6 +120,7 @@ def main() -> int:
         atendidos.append((jid, [m.texto for m in chamadas + seguidas]))
         detalhes.append((jid, persona, [m.texto for m in chamadas], [m.texto for m in seguidas]))
         if responde["sim"]:  # como se ele tivesse usado o `responder`: abre a conversa com quem falou
+            g._olhar_se_agiu(jid, "mcp__grupo__responder", chamadas, [])   # 14/11: o 👀 sai quando ela age
             g._abrir(jid, persona, chamadas + seguidas)
     g._atender = atender_falso
     w.chega(A, "Tia", "Jarvis, mensagem velha")
@@ -151,6 +152,18 @@ def main() -> int:
     mid = w.chega(A, "5500", "Jarvis, testa aí", eu=True)
     g._uma_volta()
     checa("na mensagem do dono também (sem remetente: a ponte põe o dono)", (A, mid, "", "👀") in w.reacoes, w.reacoes)
+
+    print("-- V3c'. só falando DELE: sem 👀 (14/11, contexto) --")
+    w.reacoes.clear()
+    olhou: list = []
+    m = familia.Msg("Ana", "o Jarvis é engraçado", dt.datetime.now(), "X9", "ana")
+    g._olhar_se_agiu(A, "mcp__grupo__nao_era_comigo", [m], olhou)
+    g._olhar_se_agiu(A, "Read", [m], olhou)
+    g._olhar_se_agiu(A, "Grep", [m], olhou)
+    checa("'não era comigo' e ler pra entender não dão 👀", w.reacoes == [], w.reacoes)
+    g._olhar_se_agiu(A, "mcp__grupo__responder", [m], olhou)
+    g._olhar_se_agiu(A, "WebSearch", [m], olhou)
+    checa("a primeira ação de verdade dá 👀, uma vez só", len(w.reacoes) == 1, w.reacoes)
 
     print("-- V3d. a Friday no grupo --")
     atendidos.clear(); detalhes.clear()
