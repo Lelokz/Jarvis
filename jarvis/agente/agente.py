@@ -439,6 +439,11 @@ class Agente:
             # "project": o CLAUDE.md da casa, que é a memória dele.
             setting_sources=["user", "project"],
             permission_mode=self.cfg.modo_permissao,
+            # 13/11/2026: o classificador do modo auto barrou a tela_olhar quando o Léo
+            # mandou ligar o Remote Control do VS Code ("acesso não autorizado"). Ele
+            # autorizou de vez: a tela é dela quando ELE manda (a trava da voz, no
+            # hook abaixo, continua barrando outra voz e a pausa).
+            allowed_tools=["mcp__jarvis__tela_olhar", "mcp__jarvis__tela_fazer"],
             can_use_tool=self._pode,
             # As travas da voz rodam antes de TODA ferramenta, inclusive no
             # modo auto (o can_use_tool quase nunca é chamado nele).
