@@ -337,6 +337,11 @@ class PonteQt(QObject):
         return self._pedir({"pedir": "entrar_ajudante"})
 
     @Slot(result=bool)
+    def fecharBarra(self) -> bool:
+        """O ✕ da barra do Modo Voz (14/11): para tudo e ela dorme."""
+        return self._pedir({"pedir": "fechar_barra"})
+
+    @Slot(result=bool)
     def sairAjudante(self) -> bool:
         """O ✕ da barra do Modo Ajudante: avisa o cérebro (volta o esforço dele)."""
         return self._pedir({"pedir": "sair_ajudante"})

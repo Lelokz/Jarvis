@@ -199,6 +199,9 @@ COMANDOS_DE_PARAR = {
 
 
 # Pausar SEM cancelar (Modo Ajudante, 12/11/2026): ela congela no passo e espera.
+# 14/11: o respiro entre duas falas no meio da tarefa, com o microfone aberto.
+ESCUTA_ENTRE_FALAS_S = 1.5
+
 COMANDOS_DE_PAUSAR = {"pausa", "pausar", "pausa ai", "espera", "espera ai", "pera", "pera ai", "calma",
                       "calma ai", "segura", "segura ai",
                       # 13/11: "peraí" vira "perai" (sem espaço) e não pausava de primeira.
@@ -347,7 +350,14 @@ class Ciclo:
         # O botão Parar (janela e app), conferido NO MEIO da fala: a ponte o
         # marca na hora em que chega (o laço pode estar preso falando).
         self.pediu_parar = lambda: False
+        # O ❚❚ da barra (14/11), do mesmo jeito: marcado na hora pela ponte.
+        self.pediu_pausar = lambda: False
         self._parou_no_botao = False
+        # 14/11: entre uma fala e outra NO MEIO da tarefa o microfone fica aberto um
+        # instante (ESCUTA_ENTRE_FALAS_S): enquanto ela fala ele está fechado (anti-eco),
+        # e narrando cada clique ela não deixava brecha pro "para" do Léo.
+        self._escuta_ate = 0.0
+        self._segurada: Saida | None = None
         # Manda um erro só para quem pediu (a ponte põe aqui; ex.: "nova" no
         # meio de uma tarefa).
         self.avisar_cliente = lambda _id, _motivo: None
@@ -826,11 +836,50 @@ class Ciclo:
         self.emissor.emitir("ajudante_pausa", pausado=pausar)
 
     def _checar_parar(self) -> bool:
-        """Apertaram Parar? Então para tudo agora (chamado no meio da fala)."""
+        """Apertaram Parar (ou o ✕ da barra)? Então para tudo agora. E o ❚❚ da barra:
+        pausa agora. Chamado no meio da fala e a cada volta do laço."""
         if self.pediu_parar():
             self._parar_tudo()
             return True
+        if self.pediu_pausar():
+            return self._pausa_do_botao()
         return False
+
+    def _descartar_falas(self) -> None:
+        """Parou (para, peraí, ❚❚, ✕): as falas da tarefa que ainda iam sair não saem
+        mais; o resto (o fim, a janela) segue na ordem."""
+        self._segurada = None
+        resto = []
+        while True:
+            try:
+                s = self.agente.saidas.get_nowait()
+            except queue.Empty:
+                break
+            if s.tipo != "falar":
+                resto.append(s)
+        for s in resto:
+            self.agente.saidas.put(s)
+
+    def _pausa_do_botao(self) -> bool:
+        """O ❚❚ da barra (14/11): pausado, cala na hora (voz, legenda e tarefa) e a
+        próxima fala dele manda, igual ao "peraí"; apertado de novo, continua.
+        Devolve True quando é pra cortar a fala que está tocando."""
+        from jarvis import ajudante as _aj
+        if _aj.PAUSA.is_set():
+            if self.agente.ocupado:
+                self._pausar(False)
+            else:   # como se ele falasse "continua" pausado: é com ela (não é a música)
+                self._responder("continua", origem="texto")
+            return False
+        self._pausar(True)
+        self._descartar_falas()
+        if self._locutor is not None:
+            self._locutor.cancelar()
+        if self.agente.ocupado:
+            self._parou_no_botao = True      # o "Parei." só aparece: pausa é silêncio
+            self.agente.interromper()
+        self._renovar("janela reiniciada")
+        return True
 
     def _parar_tudo(self) -> None:
         """O botão Parar: cala a voz na hora (a frase tocando e as que vinham
@@ -841,6 +890,7 @@ class Ciclo:
             self._pausar(False)
         self.registrador.registrar_estado("interrompeu", texto="(botão Parar)")
         self._parou_no_botao = True
+        self._descartar_falas()
         if self._locutor is not None:
             self._locutor.cancelar()
         if self._pergunta is not None:
@@ -1016,6 +1066,7 @@ class Ciclo:
                 and (self.agente.ocupado or self.agente.no_ajudante):
             # 13/11: pausar = parar o cursor E soltar a tarefa, pra ele poder explicar.
             self._pausar(True)
+            self._descartar_falas()
             if self._locutor is not None:
                 self._locutor.cancelar()
             if self.agente.ocupado:
@@ -1025,6 +1076,7 @@ class Ciclo:
             return
         if comeca_com_pausa(texto) and (self.agente.ocupado or self.agente.no_ajudante):
             # "Peraí, ..." no meio da fala: a voz e a legenda param já; o resto é pedido.
+            self._descartar_falas()
             if self._locutor is not None:
                 self._locutor.cancelar()
             self.registrador.registrar_estado("interrompeu_falando", texto=texto)
@@ -1041,10 +1093,15 @@ class Ciclo:
                         "ordem ou correção, faça já (a tela está liberada); se ele explicou algo da "
                         "tarefa, siga a tarefa levando isso em conta; se for só pergunta, responda.]")
             self._contexto = "\n".join(p for p in (self._contexto, nota) if p)
-            pausada = False
+            # Ordem nova depois do peraí segue o caminho normal (até reflexo, "aumenta o
+            # volume"); só o "continua" é com ELA, nunca a música (14/11: ia pro reflexo).
+            pausada = e_pedido(texto, COMANDOS_DE_CONTINUAR)
         if self.agente.ocupado:
             if e_pedido_de_parar(texto):
                 self.registrador.registrar_estado("interrompeu", texto=texto)
+                self._descartar_falas()    # as falas que esperavam a brecha não saem mais (14/11)
+                if self._locutor is not None:
+                    self._locutor.cancelar()
                 self.agente.interromper()
             else:
                 self.registrador.registrar_estado("fala_no_meio", texto=texto)
@@ -1104,13 +1161,25 @@ class Ciclo:
     # -- o que o Claude devolve --------------------------------------------
 
     def atender_agente(self) -> None:
-        """Recolhe o que o Claude mandou. Chamado a cada volta do laço."""
+        """Recolhe o que o Claude mandou. Chamado a cada volta do laço (e nunca com o
+        Léo falando). Uma fala no meio da tarefa por vez, e entre duas o microfone
+        fica aberto ESCUTA_ENTRE_FALAS_S: se ele começar a falar ("para", "peraí"),
+        o laço espera a frase dele antes da próxima (14/11)."""
         while True:
-            try:
-                saida = self.agente.saidas.get_nowait()
-            except queue.Empty:
+            if self._segurada is not None:
+                saida, self._segurada = self._segurada, None
+            else:
+                try:
+                    saida = self.agente.saidas.get_nowait()
+                except queue.Empty:
+                    return
+            if saida.tipo == "falar" and time.monotonic() < self._escuta_ate:
+                self._segurada = saida
                 return
             self._saida(saida)
+            if saida.tipo == "falar":
+                self._escuta_ate = time.monotonic() + ESCUTA_ENTRE_FALAS_S
+                return
 
     def _saida(self, s: Saida) -> None:
         if s.tipo == "parcial":
@@ -1806,9 +1875,25 @@ class Ciclo:
                 self._pausar(False)
             return
         if pedido.tipo == "pausar":
-            # O ❚❚ da barra do Modo Ajudante: alterna pausado/seguindo.
-            from jarvis import ajudante as _aj
-            self._pausar(not _aj.PAUSA.is_set())
+            # O ❚❚ da barra: a ponte já marcou na hora; se a fala não pegou, pega aqui.
+            self._checar_parar()
+            return
+        if pedido.tipo == "fechar_barra":
+            # O ✕ da barra (14/11): para tudo (a ponte já marcou o Parar) e ela dorme.
+            self._checar_parar()
+            self._descartar_falas()
+            if self._locutor is not None:
+                self._locutor.cancelar()
+            if self.agente.ocupado:
+                self.agente.interromper()
+            self.registrador.registrar_estado("fechou_a_barra")
+            if self.agente.ocupado:
+                # O fim da tarefa interrompida ainda vai chegar: dorme logo depois dele
+                # (senão o fim a acordava de novo), calada (_parou_no_botao).
+                self._parou_no_botao = True
+                self.agente.dormir_ao_terminar = True
+            else:
+                self.dormir("fechou a barra")
             return
         if pedido.tipo == "parar":
             # O botão Parar da janela e do app: cala e interrompe na hora.
@@ -2301,6 +2386,7 @@ def conversar(cfg: config.Config) -> int:
             if ponte is not None:
                 ciclo.avisar_cliente = ponte.avisar
                 ciclo.pediu_parar = ponte.consumir_parar
+                ciclo.pediu_pausar = ponte.consumir_pausar
                 ciclo.quem_conectado = ponte.quem_conectado
             ciclo.som_ativo = usar_som
             ciclo.emitir_cerebro()

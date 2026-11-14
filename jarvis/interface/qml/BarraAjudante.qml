@@ -276,7 +276,8 @@ Window {
         MouseArea {
             x: parent.width / 2; width: parent.width / 2; height: parent.height
             cursorShape: Qt.PointingHandCursor
-            onClicked: barra.fechar()
+            // 14/11: o ✕ para tudo e ela dorme (a barra fecha junto). Antes abria a janela.
+            onClicked: if (typeof ponte !== "undefined") ponte.fecharBarra()
         }
     }
 }

@@ -218,11 +218,16 @@ REGRAS_DA_TELA = (
     "arquivo). Site: na barra do navegador digite SÓ o nome do site (youtube.com) e Enter; a "
     "pesquisa você digita NA CAIXA DE PESQUISA do site e clica no resultado. NUNCA link pronto "
     "(youtube.com/results?..., https://..., endereço de vídeo) a não ser que ELE mande o link ou peça: é barrado. Faça várias ações por "
-    "olhada e só olhe de novo quando precisar.")
+    "olhada e só olhe de novo quando precisar. FALE POUCO na tarefa: uma frase curta ao começar, só o que "
+    "precisa DELE no meio, e o fim; nunca narre cada clique (enquanto você fala o microfone fica fechado e "
+    "você não ouve ele mandar parar). Se algo foi BARRADO ou você não achou o que procura em 2 tentativas: "
+    "PARE e diga em uma frase o que aconteceu; nunca saia tentando outras coisas por conta própria.")
 
 # 13/11 (de novo): ela digitou "youtube.com/results?search_query=..." na barra e foi direto,
 # sem pesquisar no site. Pedido não bastou: agora é trava.
-_ATALHO = re.compile(r"(https?://|www\.|^\s*[~/]|\b[\w-]+(\.[\w-]+)*\.(com|br|net|org|tv|io|me|app|dev|gov|edu|be|gl|ly)\b[^\s]*[/?#=])",
+# 14/11: "/remote-control" (comando de barra do chat do Claude, do Discord...) NÃO é caminho:
+# caminho é ~ ou / com outra barra depois (/home/lelokz). A trava barrou o Remote Control.
+_ATALHO = re.compile(r"(https?://|www\.|^\s*~|^\s*/[^\s/]*/|\b[\w-]+(\.[\w-]+)*\.(com|br|net|org|tv|io|me|app|dev|gov|edu|be|gl|ly)\b[^\s]*[/?#=])",
                      re.IGNORECASE)
 
 

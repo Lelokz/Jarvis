@@ -128,6 +128,9 @@ class Servidor:
         # O botão Parar vale NA HORA: o laço de áudio pode estar preso falando
         # e só leria a fila depois. Ele confere isto enquanto fala.
         self._botao_parar = threading.Event()
+        # 14/11: o ❚❚ da barra age na hora, como o Parar (antes ia pra fila e só era lido
+        # quando ela terminava de falar: o Léo apertava e ela não parava).
+        self._botao_pausar = threading.Event()
 
         self._seletor = selectors.DefaultSelector()
         self._escuta: socket.socket | None = None
@@ -210,6 +213,13 @@ class Servidor:
     @property
     def n_clientes(self) -> int:
         return len(self._clientes)
+
+    def consumir_pausar(self) -> bool:
+        """Alguém apertou o ❚❚ da barra desde a última vez? (e já desmarca)"""
+        if self._botao_pausar.is_set():
+            self._botao_pausar.clear()
+            return True
+        return False
 
     def consumir_parar(self) -> bool:
         """Alguém apertou Parar desde a última vez? (e já desmarca)"""
@@ -593,8 +603,13 @@ class Servidor:
         elif tipo in ("code", "git", "novo_projeto"):
             valor = dados.get("caminho", "") if tipo == "code" else dados["nome"] if tipo == "novo_projeto" else dados["acao"]
             self._pedidos.put(Pedido(tipo, valor, cliente.id, cliente.quer_voz))
-        elif tipo in ("pausar", "sair_ajudante", "entrar_ajudante"):
+        elif tipo in ("pausar", "sair_ajudante", "entrar_ajudante", "fechar_barra"):
             # 13/11: o ❚❚ e o ✕ da barra nunca chegavam no laço (faltava este repasse).
+            # 14/11: e chegavam tarde: o ❚❚ e o ✕ marcam na hora (a fala checa no meio).
+            if tipo == "pausar":
+                self._botao_pausar.set()
+            elif tipo == "fechar_barra":
+                self._botao_parar.set()
             self._pedidos.put(Pedido(tipo, "", cliente.id, cliente.quer_voz))
         elif tipo in ("nova", "continuar", "cerebro", "parar", "som", "ajustes"):
             if tipo == "parar":

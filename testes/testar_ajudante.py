@@ -106,8 +106,10 @@ def main() -> int:
               and pediu_atalho(["vai pelo caminho da pasta"], "/home/lelokz/Videos"))
         checa("pediu só a música: não pode",
               not pediu_atalho(["toca The Emptiness Machine no YouTube"], "youtube.com/results?search_query=x"))
+        checa("comando de barra (/remote-control, /help) NÃO é caminho: passa (14/11)",
+              not any(atalho_na_tela([{"digitar": t}]) for t in ("/remote-control", "/help", "/rc\n")))
         checa("https, www e caminho de pasta também são barrados",
-              all(atalho_na_tela([{"digitar": t}]) for t in ("https://youtu.be/x", "www.google.com", "/home/lelokz", "kabum.com.br/produto/1")))
+              all(atalho_na_tela([{"digitar": t}]) for t in ("https://youtu.be/x", "www.google.com", "/home/lelokz", "~/Vídeos", "/etc/", "kabum.com.br/produto/1")))
         checa("outra voz não pode mexer no PC com o cursor",
               travas.precisa_do_leo("mcp__jarvis__tela_fazer", {}, casa / "CLAUDE.md") == "mexer no PC com o cursor")
         checa("olhar a tela não precisa do Léo", travas.precisa_do_leo("mcp__jarvis__tela_olhar", {}, casa / "CLAUDE.md") is None)

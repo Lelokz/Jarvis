@@ -59,6 +59,52 @@ def janelas() -> list[str]:
     return vis
 
 
+def area_dos_botoes():
+    """A janelinha invisível do ❚❚ e do ✕ (80x40 na escala 0,62 = 50x25): (x, y, w, h)."""
+    import re
+    r = subprocess.run(["xwininfo", "-display", TELA, "-root", "-tree"], capture_output=True, text=True).stdout
+    for linha in r.splitlines():
+        m = re.search(r"(0x[0-9a-f]+).*\s(\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", linha)
+        if m and (int(m[2]), int(m[3])) == (round(80 * 0.62), round(40 * 0.62)):
+            info = subprocess.run(["xwininfo", "-display", TELA, "-id", m[1]], capture_output=True, text=True).stdout
+            if "IsViewable" in info:
+                return int(m[4]), int(m[5]), int(m[2]), int(m[3])
+    return None
+
+
+def foto_com_area(caminho, alvo):
+    """Foto da barra com o contorno da área clicável por cima (pra ver se acerta os ícones)."""
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPen
+    bruta = caminho.with_suffix(".bruta.png")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1920x1080", "-i", TELA,
+                    "-frames:v", "1", str(bruta)])
+    img = QImage(str(bruta))
+    x, y, w, h = alvo
+    pintor = QPainter(img)
+    pintor.setPen(QPen(QColor(255, 0, 0), 1))
+    pintor.drawRect(x, y, w - 1, h - 1)
+    pintor.drawLine(x + w // 2, y, x + w // 2, y + h)
+    pintor.end()
+    corte = img.copy(QRect(max(0, x - 520), max(0, y - 200), 640, 280))
+    corte.scaled(1280, 560, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(str(caminho))
+
+
+def clicar(x, y):
+    from Xlib import X, display
+    from Xlib.ext import xtest
+    d = display.Display(TELA)
+    xtest.fake_input(d, X.MotionNotify, x=x, y=y)
+    d.sync()
+    time.sleep(0.15)
+    xtest.fake_input(d, X.ButtonPress, 1)
+    d.sync()
+    time.sleep(0.05)
+    xtest.fake_input(d, X.ButtonRelease, 1)
+    d.sync()
+    d.close()
+
+
 def main() -> int:
     saida = Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="modo-voz-"))
     saida.mkdir(parents=True, exist_ok=True)
@@ -199,6 +245,26 @@ def main() -> int:
         ev(ev="estado", estado="ouvindo")
         colher(1.5)
         checa("chamou de novo: a barra volta", "NOVA · Modo Voz" in janelas(), janelas())
+
+        print("-- clique DE VERDADE no ❚❚ e no ✕ (14/11: não paravam ela) --")
+        ev(ev="estado", estado="falando")
+        ev(ev="fala_trecho", texto="Abriu o VS Code. Agora a paleta de comandos.", dur=3.0)
+        colher(2.0)
+        alvo = area_dos_botoes()
+        checa("a área clicável dos botões existe e está visível", alvo is not None, alvo)
+        if alvo is not None:
+            bx, by, bw, bh = alvo
+            foto_com_area(saida / "botoes.png", alvo)
+            pedidos.clear()
+            clicar(bx + bw // 4, by + bh // 2)
+            colher(1.0)
+            checa("clicar no ❚❚ chega na NOVA na hora (marca imediata + pedido)",
+                  srv.consumir_pausar() and "pausar" in pedidos, pedidos)
+            pedidos.clear()
+            clicar(bx + 3 * bw // 4, by + bh // 2)
+            colher(1.0)
+            checa("clicar no ✕ chega na NOVA na hora (Parar imediato + fechar_barra)",
+                  srv.consumir_parar() and "fechar_barra" in pedidos, pedidos)
         ev(ev="estado", estado="dormindo")
         colher(1.5)
 
