@@ -477,6 +477,8 @@ class Ciclo:
         self._contexto = ""
         self._ctx_whats = None
         self._mudar_estado("dormindo")
+        self.emissor.emitir("dormiu", motivo=motivo)
+        self.registrador.registrar_estado("dormiu", motivo=motivo)
         self._anotar()
 
     def _anotar(self) -> None:
@@ -494,8 +496,6 @@ class Ciclo:
                 self.registrador.registrar_estado("memoria_automatica", itens=len(feitos))
                 print(f"  anotador: guardou {len(feitos)} coisa(s)", flush=True)
         anotador.anotar_depois(self.agente.casa, sessao, pensar_com_sonnet(binario, "sonnet"), guardou)
-        self.emissor.emitir("dormiu", motivo=motivo)
-        self.registrador.registrar_estado("dormiu", motivo=motivo)
 
     def _renovar(self, rotulo: str) -> None:
         if self._corpo is not None and self.estado is Estado.DORMINDO:
