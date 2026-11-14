@@ -20,7 +20,9 @@ Image {
 
     readonly property string _rgb: "rgb(" + Math.round(cor.r * 255) + "," + Math.round(cor.g * 255)
                                    + "," + Math.round(cor.b * 255) + ")"
-    source: caminho === "" ? "" : "data:image/svg+xml;base64," + Qt.btoa(
+    // 14/11: sem o Qt.btoa(texto), que é obsoleto e escrevia um aviso a CADA ícone desenhado
+    // (umas 50 linhas por minuto no registro).
+    source: caminho === "" ? "" : "data:image/svg+xml;utf8," + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
         + '<path d="' + caminho + '" fill="' + (cheio ? _rgb : "none") + '" fill-opacity="' + cor.a
         + '" stroke="' + (cheio ? "none" : _rgb) + '" stroke-opacity="' + cor.a

@@ -1191,7 +1191,7 @@ private fun Gaveta(modelo: Jarvis, fechar: () -> Unit) {
         Row(Modifier.height(56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             AtomoFixo(Azul, 22.dp)
             Spacer(Modifier.width(10.dp))
-            Text("JARVIS", color = Fraco, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp)
+            Text("NOVA", color = Fraco, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp)
         }
         Row(
             Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(11.dp))
