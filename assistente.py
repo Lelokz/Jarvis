@@ -1877,7 +1877,7 @@ class Ciclo:
             # 13/11: o Modo Voz é o principal: a janela sumiu = ela está na tela dele.
             if not self.agente.no_ajudante:
                 self.agente.no_ajudante = True
-                self.agente.nota_ajudante = "a janela fechou: o Modo Voz está LIGADO (barra + palco na tela dele)"
+                self.agente.nota_ajudante = "ele fechou a janela: de volta ao Modo Voz (barra + palco na tela dele)"
             return
         if pedido.tipo == "sair_ajudante":
             # A janela abriu (ou o ✕ da barra).
@@ -1885,8 +1885,7 @@ class Ciclo:
             if self.agente.no_ajudante:
                 self.agente.no_ajudante = False
                 # 13/11: sem isso ela achava que ainda estava no modo e não religava a barra.
-                self.agente.nota_ajudante = ("o Léo abriu a janela: o Modo Voz está DESLIGADO "
-                                             "(se ele pedir, ligue com modo_ajudante)")
+                self.agente.nota_ajudante = "o Léo abriu a janela: agora é o Modo Janela"
             if _aj.PAUSA.is_set():
                 self._pausar(False)
             return

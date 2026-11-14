@@ -284,6 +284,17 @@ def main() -> int:
         colher(2.0)
         checa("escondeu a janela: volta o Modo Voz", "entrar_ajudante" in pedidos and "NOVA" not in janelas(),
               (pedidos, janelas()))
+
+        print("-- a NOVA reinicia com a janela já ligada: o Modo Voz é avisado de novo (14/11) --")
+        srv.encerrar()
+        time.sleep(1.0)
+        srv = Servidor(sock, fila_max=256, sessao={"v": 3, "nome": "Jarvis", "log": "/x"})
+        srv.iniciar()
+        pedidos.clear()
+        fim = time.monotonic() + 20
+        while time.monotonic() < fim and "entrar_ajudante" not in pedidos:
+            colher(0.5)
+        checa("reconectou e a janela repetiu: Modo Voz", "entrar_ajudante" in pedidos, pedidos)
     finally:
         if video is not None:
             try:

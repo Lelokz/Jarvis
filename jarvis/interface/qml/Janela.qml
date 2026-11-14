@@ -91,6 +91,17 @@ Window {
     readonly property bool escondida: !visible || visibility === Window.Minimized || visibility === Window.Hidden
     onEscondidaChanged: Qt.callLater(atualizarModoNova)
     Component.onCompleted: Qt.callLater(atualizarModoNova)
+    // 14/11: o aviso do modo saía quando a janela ligava, ANTES da NOVA subir, e se perdia: ela
+    // achava que estava no modo antigo. Agora toda vez que a ponte (re)conecta, a janela repete.
+    Connections {
+        target: typeof ponte !== "undefined" ? ponte : null
+        ignoreUnknownSignals: true
+        function onConexaoMudou(ok) {
+            if (!ok) return
+            if (janela.modoAjudante) ponte.entrarAjudante()
+            else ponte.sairAjudante()
+        }
+    }
     function atualizarModoNova() {
         if (escondida && !modoAjudante) {
             modoAjudante = true

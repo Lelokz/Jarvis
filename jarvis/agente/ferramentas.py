@@ -192,18 +192,23 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
 
     ferramentas += _ferramentas_da_tela(cor_do_cursor, falas_do_pedido)
     if ajudante is not None:
-        @tool("modo_ajudante",
-              "Liga ou desliga o Modo Voz (o antigo Modo Ajudante): a janela grande some e vira a barrinha embaixo da tela "
-              "(mostra o que você ouve, pensa e fala), pra ele ver a tela enquanto você ajuda. Ligue quando "
-              "ele pedir 'modo voz', 'modo ajudante', 'me ajuda aqui no PC', 'me mostra como faz' ou 'faz pra mim' algo na "
-              "tela. Ele é o modo PRINCIPAL (a NOVA liga nele, sem janela). ligar=false ABRE o MODO JANELA (a janela grande, com chats, histórico e ajustes): só quando ele pedir ('abre o modo janela', 'abre a janela'); quando ele fecha a janela, volta o Modo Voz sozinho. Dois jeitos: 'FAZ PRA MIM' = você mesma faz com "
-              "tela_fazer. 'ME MOSTRA' = um passo POR VEZ: aponte com {\"apontar\":[x,y]} (sem clicar), diga "
-              "em uma frase curta o que ele tem que fazer e ESPERE ele fazer antes do próximo passo (nunca "
-              "liste vários passos: ele esquece).", {"ligar": bool})
-        async def _ajudante(args):
-            ajudante(bool(args.get("ligar", True)))
-            return _texto("Modo Voz " + ("ligado: a barra está na tela." if args.get("ligar", True) else "desligado."))
-        ferramentas.append(_ajudante)
+        @tool("trocar_modo",
+              "Troca entre os DOIS modos da NOVA. MODO VOZ = o normal, SEMPRE (a barra embaixo, os pop-ups do "
+              "palco na tela dele, você mexendo na tela com o teu cursor); você JÁ está nele quando ele te chama: "
+              "NUNCA chame isto pra mexer na tela nem pra mostrar algo. MODO JANELA = a janela grande "
+              "maximizada (chat, tabelas, ajustes), só pra ele conversar contigo olhando pra ela. modo=\"janela\": "
+              "só quando ELE pedir ('abre a janela', 'modo janela'). modo=\"voz\": quando ele pedir pra fechar a "
+              "janela / voltar pro modo voz, ou quando pedir algo NO PC com a janela aberta (ela cobre a tela). "
+              "Na tela, um passo por vez: 'faz pra mim' = você faz com tela_fazer; 'me mostra' = aponte com "
+              "{\"apontar\":[x,y]}, diga em uma frase curta o que ele faz e ESPERE ele fazer antes do próximo.",
+              {"modo": str})
+        async def _trocar_modo(args):
+            modo = str(args.get("modo") or "").strip().lower()
+            if modo not in ("voz", "janela"):
+                return _texto("modo tem que ser \"voz\" ou \"janela\".", True)
+            ajudante(modo == "voz")
+            return _texto("Modo Janela: a janela está aberta." if modo == "janela" else "Modo Voz: a janela fechou.")
+        ferramentas.append(_trocar_modo)
     if palco is not None:
         ferramentas.append(_ferramenta_palco(palco))
     return create_sdk_mcp_server("jarvis", tools=ferramentas)

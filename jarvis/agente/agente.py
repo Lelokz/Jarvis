@@ -320,7 +320,10 @@ class Agente:
         # "hey Friday" e a janela/app no seletor). Vai no cabeçalho do pedido.
         self.persona = "jarvis"
         self.cor_friday: str | None = None   # a cor do cursor dela (o assistente preenche)
-        self.no_ajudante = False             # o Modo Ajudante ligado (esforço baixo enquanto isso)
+        # O Modo Voz (barra + palco + a tela dele) é o PADRÃO (14/11/2026: começava False e o
+        # aviso da janela se perdia na subida, então ela achava que estava no modo antigo, dizia
+        # "vou ligar o modo ajudante" e "vou pôr na janela"). Só o Modo Janela aberto desliga.
+        self.no_ajudante = True
         self.nota_ajudante = ""              # aviso de uma vez só no próximo pedido (o ✕ da barra)
         self.whatsapp = whatsapp
         self.casa = Path(cfg.casa).expanduser()
@@ -477,7 +480,7 @@ class Agente:
         )
 
     def _mostrar(self, titulo: str, texto: str) -> None:
-        """13/11: no Modo Ajudante a janela está escondida; o que ia pra ela vai pro palco."""
+        """13/11: no Modo Voz a janela está escondida; o que ia pra ela vai pro palco."""
         if self.no_ajudante:
             from jarvis import palco
             self._palco({"acao": "mostrar", "id": "mostrar", "onde": "esquerda", "qml": palco.nota(titulo, texto)})
@@ -492,7 +495,7 @@ class Agente:
         return chave
 
     def _ajudante(self, ligar: bool) -> None:
-        """A ferramenta modo_ajudante: troca a janela pela barrinha (ou volta)."""
+        """A ferramenta trocar_modo: ligar=True = Modo Voz (janela fechada), False = Modo Janela."""
         self.no_ajudante = bool(ligar)
         self.saidas.put(Saida("ajudante", "ligar" if ligar else "desligar"))
 
@@ -686,9 +689,14 @@ class Agente:
             modo += ", " + self.nota_ajudante
             self.nota_ajudante = ""
         if self.no_ajudante:
-            modo += (", MODO VOZ LIGADO: o que for no PC (abrir programa, site, música, pasta) "
-                     "é com tela_olhar/tela_fazer e o TEU cursor, clicando como uma pessoa; nada de "
-                     "comando pra abrir coisa; o que for pra ele VER vai pro palco, nunca pra janela")
+            modo += (", MODO VOZ (o padrão; você JÁ está nele, não há nada pra ligar): o que for no PC "
+                     "(abrir programa, site, música, pasta) é com tela_olhar/tela_fazer e o TEU cursor, "
+                     "clicando como uma pessoa; nada de comando pra abrir coisa; o que for pra ele VER "
+                     "(tabela, lista, comparação) vai pro palco, na tela dele; a janela NÃO está na tela")
+        else:
+            modo += (", MODO JANELA (ele abriu a janela grande e está olhando pra ela): tabela, lista e "
+                     "detalhe vão no chat (mostrar); se ele pedir algo no PC, feche a janela antes "
+                     "(trocar_modo com modo voz) e faça no Modo Voz")
         # As rotinas (13/11/2026): se a fala bate com o nome de uma, o cabeçalho aponta o arquivo.
         from jarvis import memorias
         rotina = memorias.rotina_chamada(texto)
