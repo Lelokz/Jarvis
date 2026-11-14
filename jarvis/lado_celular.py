@@ -150,9 +150,8 @@ class LadoCelular:
                     falas = []
             self._emitir("conversa_atual", id=s.texto, falas=falas)
         elif s.tipo == "fim":
-            texto = s.texto
-            if s.interrompido:
-                texto = getattr(self.persona_cfg, "parei", "Parei.") if self.persona_cfg else "Parei."
+            # Parou pelo botão Parar do app: em silêncio, como os botões da barra (14/11/2026).
+            texto = "" if s.interrompido else s.texto
             if texto and not texto.rstrip().endswith("[calado]"):
                 self._dizer(texto)
             self._emitir("estado", estado="ouvindo")

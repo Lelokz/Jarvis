@@ -1,12 +1,14 @@
-"""O pedido ao dono pelo WhatsApp quando o app não funciona (25/10/2026).
+"""O pedido do grupo que espera o sim do Léo (14/11/2026).
 
-Sem WhatsApp nem Claude de verdade: um WhatsApp falso anota o que foi
-mandado e devolve as respostas do roteiro; as aprovações vão para um arquivo
-temporário.
+- NUNCA vai pro WhatsApp dele (é o mesmo número: não notifica). Só a notificação do
+  app NOVA (o app busca /aprovacao sozinho) e, se ele está no PC, ela fala.
+- O "não" (ou sem resposta) não é mais frase pronta: quem recebeu o pedido conta, do jeito dela.
+- O "sim" vai pra NOVA do PC com a persona certa e a pasta do grupo.
+
+Sem WhatsApp nem Claude de verdade.
 """
 from __future__ import annotations
 
-import datetime as dt
 import sys
 import tempfile
 import time
@@ -15,10 +17,12 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 
-from jarvis.grupo import familia  # noqa: E402
+from jarvis import ajustes  # noqa: E402
+from jarvis.grupo import familia, pasta  # noqa: E402
 from jarvis.nucleo import aprovacoes  # noqa: E402
 
 ok = falhou = 0
+G = "111@g.us"
 
 
 def checa(nome, cond, detalhe=""):
@@ -34,89 +38,85 @@ def checa(nome, cond, detalhe=""):
 class WhatsAppFalso:
     def __init__(self):
         self.mandadas: list[tuple[str, str]] = []
-        self.respostas: list[tuple[dt.datetime, str]] = []  # o que "ele" escreveu
 
     def meu_jid(self):
         return "5500000000000@s.whatsapp.net"
+
+    def nome_de(self, jid):
+        return "IFA"
 
     def enviar(self, jid, texto, arquivo=None):
         self.mandadas.append((jid, texto))
         return True, ""
 
-    def eu_mandei_desde(self, jid, desde):
-        return [(q, t) for q, t in reversed(self.respostas) if q > desde]
 
+def montar():
+    w = WhatsAppFalso()
+    g = familia.GrupoFamilia(w, "claude", "sonnet", app_desde=lambda: None)
+    g._volta_do_grupo = lambda jid: None
+    g._jids = lambda: [G]
+    g._dono = lambda: "Léo"
+    chamadas = []
 
-def novo_pedido(quem, pedido, ha_s):
-    a = aprovacoes.criar(quem, pedido)
-    lista = aprovacoes._ler()
-    for x in lista:
-        if x["id"] == a["id"]:
-            x["criado"] -= ha_s
-    aprovacoes._gravar(lista)
-    return a
+    async def atender(jid, persona, msgs, seguidas=None, recados_da_hora=None, acontecido=""):
+        chamadas.append((jid, persona, acontecido))
+    g._atender = atender
+    return w, g, chamadas
 
 
 def main() -> int:
-    aprovacoes.ARQUIVO = Path(tempfile.mkdtemp(prefix="jarvis-aprov-")) / "aprovacoes.json"
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-aprov-"))
+    aprovacoes.ARQUIVO = tmp / "aprovacoes.json"
+    ajustes.ARQUIVO = tmp / "ajustes.json"
+    pasta.BASE = tmp / "Grupos do WhatsApp"
 
-    print("-- G1. app conectado desde antes do pedido: fica só no app --")
-    w = WhatsAppFalso()
-    g = familia.GrupoFamilia(w, "claude", "sonnet", app_desde=lambda: time.time() - 600)
-    novo_pedido("Chris", "abre a pasta de fotos", ha_s=60)
-    g._aprovacoes_pelo_whatsapp()
-    checa("nada vai para o WhatsApp", w.mandadas == [], w.mandadas)
+    print("-- A1. app fora: o pedido NÃO vai pro WhatsApp dele --")
+    w, g, _ = montar()
+    a = aprovacoes.criar("Chris", "abre o Spotify", jid=G, persona="friday", fala="O Chris quer o Spotify, libero?")
+    for x in (aprovacoes._ler()):
+        x["criado"] -= 600
+    g._uma_volta()
+    checa("nada mandado no WhatsApp, nem depois de minutos", w.mandadas == [], w.mandadas)
+    checa("o caminho pelo WhatsApp saiu do código", not hasattr(g, "_aprovacoes_pelo_whatsapp"))
 
-    print("-- G2. app fora: depois de 45 s vai para o WhatsApp dele --")
+    print("-- A2. a aprovação guarda quem recebeu e a fala que ELA pensou --")
+    lida = next(x for x in aprovacoes._ler() if x["id"] == a["id"])
+    checa("persona e fala guardadas", lida["persona"] == "friday" and lida["fala"].startswith("O Chris"), lida)
+    b = aprovacoes.criar("Ana", "o trabalho", jid=G, validade_s=familia.VALIDADE_DO_ARQUIVO_S)
+    checa("pedido de arquivo vale 1 hora", abs(b["expira_em"] - time.time() - 3600) < 5)
+    checa("o resto continua 5 minutos", abs(a["expira_em"] - a["criado"] - aprovacoes.VALIDADE_S) < 1)
+
+    print("-- A3. ele disse não: quem recebeu conta, sem frase pronta --")
     aprovacoes._gravar([])
-    w = WhatsAppFalso()
-    g = familia.GrupoFamilia(w, "claude", "sonnet", app_desde=lambda: None)
-    novo_pedido("Chris", "toca música no PC", ha_s=10)
-    g._aprovacoes_pelo_whatsapp()
-    checa("antes dos 45 s, espera o app", w.mandadas == [], w.mandadas)
-    a = novo_pedido("Chris", "abre o Spotify", ha_s=60)
-    g._aprovacoes_pelo_whatsapp()
-    checa("depois, manda para o chat dele mesmo, com quem pediu e o pedido",
-          len(w.mandadas) == 1 and w.mandadas[0][0] == w.meu_jid()
-          and "Chris" in w.mandadas[0][1] and "abre o Spotify" in w.mandadas[0][1], w.mandadas)
-    g._aprovacoes_pelo_whatsapp()
-    checa("e só uma vez", len(w.mandadas) == 1, w.mandadas)
+    w, g, chamadas = montar()
+    a = aprovacoes.criar("Chris", "abre o Spotify", jid=G, persona="friday")
+    aprovacoes.responder(a["id"], False)
+    g._uma_volta()
+    checa("nenhuma mensagem pronta no grupo", w.mandadas == [], w.mandadas)
+    checa("a Friday (quem recebeu) é chamada pra contar",
+          len(chamadas) == 1 and chamadas[0][1] == "friday" and "disse que não" in chamadas[0][2], chamadas)
+    a = aprovacoes.criar("Bia", "abre o Steam", jid=G, persona="jarvis")
+    lista = aprovacoes._ler()
+    for x in lista:
+        if x["id"] == a["id"]:
+            x["expira_em"] = time.time() - 1
+    aprovacoes._gravar(lista)
+    g._uma_volta()
+    checa("venceu: o Jarvis conta que ele não respondeu",
+          len(chamadas) == 2 and chamadas[1][1] == "jarvis" and "não respondeu" in chamadas[1][2], chamadas)
 
-    print("-- G3. ele responde 'sim' lá: o pedido é liberado --")
-    w.respostas.append((dt.datetime.now() - dt.timedelta(minutes=5), "sim"))  # antes do pedido: não vale
-    w.respostas.append((dt.datetime.now() + dt.timedelta(seconds=1), "anotar: comprar pão amanhã cedo"))
-    g._aprovacoes_pelo_whatsapp()
-    checa("resposta antiga ou texto comprido não contam",
-          [x["estado"] for x in aprovacoes._ler() if x["id"] == a["id"]] == ["esperando"])
-    w.respostas.append((dt.datetime.now() + dt.timedelta(seconds=2), "Sim!"))
-    g._aprovacoes_pelo_whatsapp()
-    checa("o 'sim' libera", [x["estado"] for x in aprovacoes._ler() if x["id"] == a["id"]] == ["aprovado"])
-    checa("e ele recebe a confirmação", "Liberado" in w.mandadas[-1][1], w.mandadas[-1:])
-
-    print("-- G4. um 'sim' vale um pedido só --")
+    print("-- A4. ele liberou: a NOVA do PC faz, na voz de quem recebeu, com a pasta --")
     aprovacoes._gravar([])
-    w = WhatsAppFalso()
-    g = familia.GrupoFamilia(w, "claude", "sonnet", app_desde=lambda: None)
-    b1 = novo_pedido("Karyn", "abre o e-mail", ha_s=90)
-    g._aprovacoes_pelo_whatsapp()
-    time.sleep(0.01)
-    b2 = novo_pedido("Chris", "manda foto pro tio", ha_s=60)
-    g._aprovacoes_pelo_whatsapp()
-    w.respostas.append((dt.datetime.now() + dt.timedelta(seconds=1), "não"))
-    g._aprovacoes_pelo_whatsapp()
-    g._aprovacoes_pelo_whatsapp()
-    estados = {x["id"]: x["estado"] for x in aprovacoes._ler()}
-    checa("o 'não' vai para o pedido mais recente, e o outro continua esperando",
-          estados[b2["id"]] == "recusado" and estados[b1["id"]] == "esperando", estados)
-
-    print("-- G5. app que conectou DEPOIS do pedido não conta --")
-    aprovacoes._gravar([])
-    w = WhatsAppFalso()
-    g = familia.GrupoFamilia(w, "claude", "sonnet", app_desde=lambda: time.time() - 5)
-    novo_pedido("Chris", "abre o Steam", ha_s=60)
-    g._aprovacoes_pelo_whatsapp()
-    checa("o pedido vai para o WhatsApp (o app não estava lá quando ele chegou)", len(w.mandadas) == 1,
-          w.mandadas)
+    w, g, chamadas = montar()
+    pasta.criar(G, "IFA")
+    a = aprovacoes.criar("Ana", "manda o trabalho de história", jid=G, persona="friday")
+    aprovacoes.responder(a["id"], True)
+    g._uma_volta()
+    saida = g._saidas.get_nowait()
+    checa("vai pro PC executar", saida[0] == "executar", saida)
+    checa("com o prefixo da Friday e o jeito dela", familia.PREFIXOS["friday"] in saida[1] and "Friday" in saida[1],
+          saida[1][-300:])
+    checa("e a pasta do grupo no pedido", str(pasta.pasta(G)) in saida[1] and "pasta_do_grupo" in saida[1])
 
     print(f"\n  {ok} passaram, {falhou} falharam")
     return 1 if falhou else 0

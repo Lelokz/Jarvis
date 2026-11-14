@@ -35,12 +35,15 @@ def _gravar(lista: list[dict]) -> None:
                        encoding="utf-8")
 
 
-def criar(quem: str, pedido: str, origem: str = "grupo", jid: str = "") -> dict:
-    """jid: o grupo de onde veio o pedido (a resposta volta para ele)."""
+def criar(quem: str, pedido: str, origem: str = "grupo", jid: str = "", persona: str = "",
+          fala: str = "", validade_s: float = VALIDADE_S) -> dict:
+    """jid: o grupo de onde veio o pedido (a resposta volta para ele). persona: quem
+    recebeu o pedido (é ela que conta o resultado no grupo). fala: o que ela, do jeito
+    dela, diz pro Léo se ele estiver no PC (14/11/2026: nada de frase pronta)."""
     with _trava:
         aprovacao = {"id": secrets.token_hex(8), "quem": quem[:60], "pedido": pedido[:500],
-                     "origem": origem, "jid": jid, "criado": time.time(),
-                     "expira_em": time.time() + VALIDADE_S, "estado": "esperando"}
+                     "origem": origem, "jid": jid, "criado": time.time(), "persona": persona,
+                     "fala": fala[:300], "expira_em": time.time() + validade_s, "estado": "esperando"}
         _gravar(_ler() + [aprovacao])
         return aprovacao
 

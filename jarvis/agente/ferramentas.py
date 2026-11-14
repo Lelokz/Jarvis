@@ -191,7 +191,7 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
             return _texto(f"Não foi: {motivo or 'erro da ponte'}", True)
 
         ferramentas += [_contatos, _conversa, _mandar] + _ferramentas_de_enquete(
-            whatsapp, _ligado, falas_do_pedido, ao_mandar, palco)
+            whatsapp, _ligado, falas_do_pedido, ao_mandar, palco) + _ferramentas_da_pasta(whatsapp)
 
     ferramentas += _ferramentas_da_tela(cor_do_cursor, falas_do_pedido, lado, pausar_o_pc,
                                         pc_ocupado or (lambda: False))
@@ -410,6 +410,87 @@ def _ferramentas_de_enquete(whatsapp, ligado, falas_do_pedido, ao_mandar, palco)
         return _texto(f"Cartão de {quem} enviado.")
 
     return [_enquetes, _enquete, _votar, _mandar_contato]
+
+
+def _ferramentas_da_pasta(whatsapp) -> list:
+    """A pasta de cada grupo no HD (14/11/2026) e os pedidos do grupo que esperam o sim dele."""
+    from jarvis.grupo import pasta
+    from jarvis.nucleo import aprovacoes
+
+    def _grupo(busca: str):
+        busca = busca.strip()
+        achados = pasta.achar_grupo(busca)
+        if achados:
+            return achados
+        # Ainda sem pasta: o grupo pelo nome no WhatsApp (os grupos ligados à NOVA).
+        from jarvis import ajustes
+        from jarvis.nucleo.atalhos import normalizar
+        alvo = normalizar(busca)
+        saida = []
+        for jid in ajustes.grupos_ativos():
+            try:
+                nome = whatsapp.nome_de(jid) or ""
+            except Exception:  # noqa: BLE001
+                nome = ""
+            if busca == jid or (alvo and alvo in normalizar(nome)):
+                saida.append((jid, None))
+        return saida
+
+    @tool("pasta_do_grupo",
+          "A pasta de um GRUPO do WhatsApp no HD dele (uma por grupo; o que está nela o grupo pode pedir e o que "
+          "o grupo guarda cai nela). `grupo`: o nome do grupo (ou o jid). acao: \"ver\" (o que tem; aí VOCÊ "
+          "escolhe como mostrar: falar, palco ou mostrar, como sempre), \"criar\", \"por\" (COPIA o `arquivo`, "
+          "caminho completo de um arquivo dele, pra pasta; só quando ELE pedir ou liberar), \"atualizar\" (troca "
+          "a cópia velha pela versão nova do original; só com o sim dele), \"tirar\" (manda um arquivo da pasta "
+          "pra lixeira; só quando ele pedir; `arquivo` = o nome na pasta).",
+          {"grupo": str, "acao": str, "arquivo": str})
+    async def _pasta(args):
+        acao = str(args.get("acao") or "ver").strip().lower()
+        grupos = _grupo(str(args.get("grupo") or ""))
+        if not grupos:
+            return _texto("Não achei esse grupo (nem pasta com esse nome, nem grupo ligado à NOVA).", True)
+        if len(grupos) > 1:
+            return _texto("Mais de um grupo bate com isso: " + ", ".join(
+                (p.name if p else j) for j, p in grupos) + ". Qual?", True)
+        jid, p = grupos[0]
+        try:
+            if acao == "criar":
+                p, ja = pasta.criar(jid, whatsapp.nome_de(jid) or "Grupo")
+                return _texto(f"{'Já existia' if ja else 'Criada'}: {p}")
+            if p is None:
+                return _texto("Esse grupo ainda não tem pasta (acao criar).", True)
+            if acao == "ver":
+                itens = pasta.listar(jid)
+                if not itens:
+                    return _texto(f"A pasta {p} está vazia.")
+                return _texto(f"Pasta {p}:\n" + "\n".join(
+                    f"- {i['nome']} | {i['tamanho'] / (1 << 20):.1f} MB | entrou {i['quando'][:16].replace('T', ' ')}"
+                    f" | por {i['quem']}" + (" | o original mudou depois desta cópia" if i["original_mudou"] else "")
+                    for i in itens))
+            if acao in ("por", "atualizar"):
+                arquivo = str(args.get("arquivo") or "").strip()
+                if not arquivo:
+                    return _texto("Falta o caminho do arquivo.", True)
+                alvo, troca = pasta.por(jid, Path(arquivo), atualizar=acao == "atualizar")
+                return _texto(f"{'Atualizado' if troca else 'Copiado'}: {alvo}")
+            if acao == "tirar":
+                pasta.tirar(jid, str(args.get("arquivo") or ""))
+                return _texto("Foi pra lixeira.")
+        except pasta.PastaErro as e:
+            return _texto(f"Não deu: {e}.", True)
+        return _texto("acao: ver, criar, por, atualizar ou tirar.", True)
+
+    @tool("pedido_do_grupo",
+          "A resposta dele a um pedido de alguém de um grupo que esperava o sim dele (o id vem no contexto). "
+          "`liberar`: true se ele liberou, false se não. Use quando ele responder por voz.",
+          {"id": str, "liberar": bool})
+    async def _pedido(args):
+        r = aprovacoes.responder(str(args.get("id") or ""), bool(args.get("liberar")))
+        return _texto({"aprovado": "Liberado: o pedido vai ser feito (chega pra você como pedido do grupo).",
+                       "recusado": "Recusado: quem pediu fica sabendo pelo grupo."}.get(
+            r, "Esse pedido já tinha vencido ou já foi respondido."))
+
+    return [_pasta, _pedido]
 
 
 def _ferramentas_de_lembrar(casa: Path, sessao_atual) -> list:

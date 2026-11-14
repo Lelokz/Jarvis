@@ -46,14 +46,15 @@ def main() -> int:
     caminho_db = pasta / "messages.db"
     con = sqlite3.connect(caminho_db)
     con.execute("CREATE TABLE messages (id TEXT, chat_jid TEXT, sender TEXT, content TEXT, "
-                "timestamp TIMESTAMP, is_from_me BOOLEAN, media_type TEXT, PRIMARY KEY (id, chat_jid))")
+                "timestamp TIMESTAMP, is_from_me BOOLEAN, media_type TEXT, filename TEXT, "
+                "PRIMARY KEY (id, chat_jid))")
     con.commit()
     con.close()
 
     def por(i, sender, texto="", midia="", segundos_atras=0):
         c = sqlite3.connect(caminho_db)
         quando = (dt.datetime.now() - dt.timedelta(seconds=segundos_atras)).astimezone().isoformat(sep=" ")
-        c.execute("INSERT INTO messages VALUES (?,?,?,?,?,0,?)", (i, A, sender, texto, quando, midia))
+        c.execute("INSERT INTO messages VALUES (?,?,?,?,?,0,?,'')", (i, A, sender, texto, quando, midia))
         c.commit()
         c.close()
 
@@ -188,7 +189,7 @@ def main() -> int:
         w.ultimo_id = "BOT1" if arquivo else ""
         if arquivo:  # como a ponte: o áudio do bot aparece no banco como mensagem minha
             c = sqlite3.connect(caminho_db)
-            c.execute("INSERT INTO messages VALUES (?,?,?,?,?,1,?)", ("BOT1", A, "5500", "",
+            c.execute("INSERT INTO messages VALUES (?,?,?,?,?,1,?,'')", ("BOT1", A, "5500", "",
                       dt.datetime.now().astimezone().isoformat(sep=" "), "audio"))
             c.commit()
             c.close()

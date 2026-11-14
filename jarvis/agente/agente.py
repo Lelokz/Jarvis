@@ -686,7 +686,8 @@ class Agente:
             self._plano_ok = False
         self._falas.append(texto)
         # A memória viva (09/11/2026): tudo o que o Léo fala ou digita.
-        memoria_viva.gravar_depois("fala", texto, origem)
+        if texto:
+            memoria_viva.gravar_depois("fala", texto, origem)
         self.ocupado = True
         self.voz = voz
         agora = dt.datetime.now()

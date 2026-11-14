@@ -353,6 +353,9 @@ class Ciclo:
         # O ❚❚ da barra (14/11), do mesmo jeito: marcado na hora pela ponte.
         self.pediu_pausar = lambda: False
         self._parou_no_botao = False
+        # 14/11/2026 (o Léo): nada de "Parei."/"Pausei." prontos. Parou pela voz: quando o
+        # fim da tarefa interrompida chega, ela mesma conta, do jeito dela, o que parou.
+        self._contar_parada: tuple[str, str] | None = None   # (o que ele disse, "parar"|"pausar")
         # 14/11: entre uma fala e outra NO MEIO da tarefa o microfone fica aberto um
         # instante (ESCUTA_ENTRE_FALAS_S): enquanto ela fala ele está fechado (anti-eco),
         # e narrando cada clique ela não deixava brecha pro "para" do Léo.
@@ -1083,9 +1086,20 @@ class Ciclo:
         # 2. "Dorme aí". Com tarefa em andamento ela continua, e o resultado
         #    acorda o Jarvis para ser dito.
         if e_comando_de_dormir(texto):
+            # 14/11/2026: nada de "Tá bom." pronto. Vai pro Claude, que responde do jeito
+            # dela (no meio de uma tarefa: termina e depois dorme). Ela dorme quando a
+            # resposta acabar, mesmo se esquecer a ferramenta ou o Claude falhar.
             self.registrador.registrar_estado("pediu_para_dormir", texto=texto)
-            self._falar(self.persona_cfg.indo_dormir)
-            self.dormir("você pediu")
+            self.agente.dormir_ao_terminar = True
+            nota = (f"[Ele pediu pra você DORMIR (disse: «{texto}»). Responda do seu jeito, bem curto. "
+                    "Se você está no meio de uma tarefa, diga que termina e depois dorme, e termine. "
+                    "Você dorme sozinha quando a resposta acabar.]")
+            if self.agente.ocupado:
+                self.agente.pedir(texto, origem, nota, voz)
+                self._mudar_estado("pensando")
+                return
+            self._contexto = "\n".join(p for p in (self._contexto, nota) if p)
+            self._ir_pro_claude(texto, origem, voz, segmento, transcricao)
             return
 
         # 2b. O modo code: entrar, trocar de projeto, sair (do corpo, não do Claude).
@@ -1126,9 +1140,13 @@ class Ciclo:
             if self._locutor is not None:
                 self._locutor.cancelar()
             if self.agente.ocupado:
+                # O fim da tarefa interrompida chega daqui a pouco: aí ela conta (_fim).
+                self._contar_parada = (texto, "pausar")
                 self.agente.interromper()
-            self._falar("Pausei.")
-            self._renovar("janela reiniciada")
+                self._mudar_estado("pensando")
+            else:
+                self._contar_parada = None
+                self._pedir_conta_da_parada(texto, "pausar")
             return
         if comeca_com_pausa(texto) and (self.agente.ocupado or self.agente.no_ajudante):
             # "Peraí, ..." no meio da fala: a voz e a legenda param já; o resto é pedido.
@@ -1158,6 +1176,7 @@ class Ciclo:
                 self._descartar_falas()    # as falas que esperavam a brecha não saem mais (14/11)
                 if self._locutor is not None:
                     self._locutor.cancelar()
+                self._contar_parada = (texto, "parar")
                 self.agente.interromper()
             else:
                 self.registrador.registrar_estado("fala_no_meio", texto=texto)
@@ -1184,7 +1203,13 @@ class Ciclo:
             return
 
         # 5. O Claude.
+        self._ir_pro_claude(texto, origem, voz, segmento, transcricao)
+
+    def _ir_pro_claude(self, texto, origem, voz, segmento, transcricao) -> None:
         contexto = self._tirar_contexto()
+        if origem in ("voz", "texto"):
+            nota = self._nota_das_copias()
+            contexto = "\n".join(p for p in (contexto, nota) if p)
         if origem in ("voz", "texto") and self._primeira_da_manha():
             nota = ("[Primeira conversa do dia no PC, de manhã: junto com o que ele "
                     "pediu, dê o briefing do \"Bom dia\" (CLAUDE.md da casa), curto.]")
@@ -1345,6 +1370,10 @@ class Ciclo:
             self._acordar_se_dormindo()
             self._falar(fala)
             self.atualizar_aviso()
+            if getattr(self.agente, "dormir_ao_terminar", False):
+                self.agente.dormir_ao_terminar = False   # ele tinha pedido pra dormir
+                self.dormir("você pediu")
+                return
             self._renovar("janela reiniciada")
 
     def _fim_da_escrita(self) -> None:
@@ -1367,7 +1396,17 @@ class Ciclo:
         self._primeira_frase = self._primeiro_som = None
         if s.janela:
             self.emissor.emitir("mostrar", titulo="", texto=s.janela)
-        fala_texto = self.persona_cfg.parei if s.interrompido else s.texto
+        if s.interrompido and self._contar_parada is not None and not self._parou_no_botao:
+            # Parou pela voz: ela mesma conta o que parou (14/11/2026, nada de "Parei." pronto).
+            dito, como = self._contar_parada
+            self._contar_parada = None
+            self.registrador.registrar_estado("resposta", fala="", interrompido=True,
+                                              claude_s=round(claude_s, 2))
+            self._pedir_conta_da_parada(dito, como)
+            return
+        self._contar_parada = None
+        # Interrompido sem ser pela voz (os botões, que são calados): nada de "Parei." pronto.
+        fala_texto = "" if s.interrompido else s.texto
         self.registrador.registrar_estado("resposta", fala=fala_texto, janela=s.janela,
                                           interrompido=s.interrompido, claude_s=round(claude_s, 2))
         if not fala_texto:
@@ -1427,6 +1466,62 @@ class Ciclo:
         # A janela reinicia quando ELE termina de responder, não quando você
         # termina de falar.
         self._renovar("janela reiniciada")
+
+    def _nota_das_copias(self) -> str:
+        """A pasta dos grupos (14/11/2026): ele mexeu no original de uma cópia; ela pergunta
+        (uma vez por mudança), na próxima vez que ele falar com ela, se atualiza."""
+        try:
+            from jarvis.grupo import pasta
+            mudados = pasta.mudados()
+            if not mudados:
+                return ""
+            pasta.marcar_perguntado(mudados)
+        except Exception:  # noqa: BLE001 - o HD fora não atrapalha o pedido
+            return ""
+        lista = "; ".join(f"«{m['nome']}» na pasta do grupo «{m['pasta']}» (original: {m['origem']})"
+                          for m in mudados)
+        return ("[Cópias na pasta de grupo cujo ORIGINAL ele mexeu depois: " + lista + ". Junto com a "
+                "resposta, pergunte numa frase, do seu jeito, se ele quer atualizar a cópia (pasta_do_grupo, "
+                "acao atualizar, com o caminho do original). Se não quiser, deixe como está.]")
+
+    def _falar_pedido_do_grupo(self, a: dict) -> None:
+        """O pedido do grupo que espera o sim dele: além da notificação do app, se ele está
+        no PC ela fala, com a frase que ELA pensou no grupo (nada de frase pronta, 14/11)."""
+        from jarvis import presenca
+        fala = str(a.get("fala") or "").strip()
+        if not fala or self.jogo or self.gravando or self.em_foco():
+            return
+        if self._pergunta is not None or self._locutor is not None or self.agente.ocupado:
+            return    # ela está no meio de outra coisa: fica a notificação do app
+        if not presenca.no_pc():
+            return
+        corpo, self._corpo = self._corpo, None
+        try:
+            self._ctx_whats = (
+                f"[Pedido de liberação de um grupo do WhatsApp (id {a['id']}): {a['quem']} pediu "
+                f"«{a['pedido']}». Você acabou de falar disso pra ele: «{fala}». Se ele responder que sim "
+                "ou que não, use pedido_do_grupo com esse id.]", time.monotonic() + 120)
+            if self.estado is Estado.DORMINDO:
+                self._acordar_por_texto()
+            self.registrador.registrar_estado("pedido_do_grupo_falado", id=a["id"])
+            self._falar(fala, acao="grupo:pedido")
+            self._renovar("janela aberta")
+        finally:
+            self._corpo = corpo
+
+    def _pedir_conta_da_parada(self, dito: str, como: str) -> None:
+        """Ela parou (ou pausou) pela voz dele: o Claude conta, curto e do jeito dela."""
+        if como == "parar":
+            nota = (f"[Ele te mandou PARAR (disse: «{dito}») e você já parou: a tarefa foi interrompida. "
+                    "Diga, do seu jeito e bem curto, que parou e o quê. NÃO retome a tarefa nem faça mais nada.]")
+        else:
+            nota = (f"[Ele te PAUSOU (disse: «{dito}»): você parou onde estava e a tela está travada. Diga, "
+                    "do seu jeito e bem curto, que está esperando ele. NÃO continue nem mexa em nada até ele falar.]")
+        self.registrador.registrar_estado("contar_parada", como=como)
+        self._pedido = (time.monotonic(), None, None)
+        self._primeira_frase = self._primeiro_som = None
+        self.agente.pedir("", "voz", nota, None)
+        self._mudar_estado("pensando")
 
     def _acordar_se_dormindo(self) -> None:
         """O Claude terminou ou perguntou com o Jarvis dormindo (o Léo disse
@@ -1803,6 +1898,7 @@ class Ciclo:
                 if a["id"] == valor:
                     self.registrador.registrar_estado("pedido_do_grupo", quem=a["quem"], pedido=a["pedido"])
                     self.emissor.emitir("aprovacao", id=a["id"], quem=a["quem"], pedido=a["pedido"])
+                    self._falar_pedido_do_grupo(a)
         elif tipo == "executar":
             # Aprovado pelo dono no celular: o Jarvis do PC faz, como um pedido digitado.
             self.registrador.registrar_estado("grupo_aprovado", texto=valor[:300])

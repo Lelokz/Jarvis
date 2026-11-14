@@ -790,8 +790,8 @@ def rodar_fluxo(tmp: Path) -> None:
         agente.saidas.put(x)
     threading.Timer(0.2, voz.trava.set).start()
     ciclo.atender_agente()
-    checa("a frase seguinte nem é gerada, e ele diz que parou",
-          "Dois." not in voz.falas and voz.falas[-1:] == [ciclo.persona_cfg.parei], voz.falas)
+    checa("a frase seguinte nem é gerada, e nada de 'Parei.' pronto (14/11)",
+          "Dois." not in voz.falas and ciclo.persona_cfg.parei not in voz.falas, voz.falas)
 
     print("-- F9. o botão Parar no meio da fala: cala na hora e interrompe o Claude --")
     g = Gravador()
@@ -818,9 +818,9 @@ def rodar_fluxo(tmp: Path) -> None:
     agente.ocupado = False
     agente.saidas.put(Saida("fim", interrompido=True))
     ciclo.atender_agente()
-    checa("o 'Parei.' aparece, mas não é falado (quem apertou quer silêncio)",
+    checa("botão Parar: silêncio, sem 'Parei.' falado nem escrito (14/11: nada de frase pronta)",
           ciclo.persona_cfg.parei not in voz.falas
-          and any(e["ev"] == "jarvis_disse" and e["texto"] == ciclo.persona_cfg.parei for e in g.eventos),
+          and not any(e["ev"] == "jarvis_disse" and e["texto"] == ciclo.persona_cfg.parei for e in g.eventos),
           voz.falas)
 
     print("-- F10. Parar com a voz indo para o celular --")

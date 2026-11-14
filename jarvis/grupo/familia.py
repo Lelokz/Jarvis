@@ -36,10 +36,9 @@ from typing import NamedTuple
 
 from jarvis import ajustes
 from jarvis.agente import travas
-from jarvis.agente.agente import sim_ou_nao
 from jarvis.nucleo import aprovacoes, recados
 from jarvis.nucleo.atalhos import normalizar
-from jarvis.grupo import audios, historico
+from jarvis.grupo import audios, historico, pasta
 
 PREFIXO = "🤖 Jarvis:"
 # A Friday também responde nos grupos (09/11/2026), com o mesmo jeito de
@@ -65,7 +64,7 @@ MAX_POR_HORA = 50
 # se metia no papo dos outros).
 CONVERSA_ABERTA_S = 2 * 60
 # O pedido ao dono que o app não recebeu vai para o WhatsApp dele depois disto.
-ESPERA_DO_APP_S = 45
+VALIDADE_DO_ARQUIVO_S = 60 * 60   # pedido de arquivo: ele pode estar sem internet no celular
 
 
 class Msg(NamedTuple):
@@ -108,6 +107,9 @@ _COM_CAMINHO = {"Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "G
 _PESSOAL = re.compile(r"(~|\$HOME|\$\{HOME\}|/home/[\w.-]+)(?!/\.local/share/jarvis/grupo\b)"
                       r"|\.\./|/root\b|/etc/(shadow|passwd)|\bsqlite3?\b|messages\.db|whatsapp\.db"
                       r"|\.ssh\b|\.env\b|senha|password|token|cookie"
+                      # 14/11/2026: os discos (o HD inteiro, pendrive) e os temporários. A única
+                      # porta do grupo pro PC é a pasta dele, pelas ferramentas da pasta.
+                      r"|/mnt\b|/media\b|/run/media\b|/tmp\b|/var/tmp\b|/proc\b|/srv\b|/opt\b"
                       # o Windows: a pasta do usuário e os outros discos
                       r"|\$env:|%\w+%|\b[a-z]:[\\/]", re.I)
 
@@ -159,10 +161,6 @@ class GrupoFamilia(threading.Thread):
         # Desde quando o app do celular está conectado (a ponte), ou None.
         self._app_desde = app_desde or (lambda: None)
         # Pedidos ao dono que foram para o WhatsApp dele: id -> quando foi.
-        self._pelo_whats: dict[str, dt.datetime] = {}
-        self._pelo_app: set[str] = set()
-        # Até onde as respostas dele já foram usadas: um "sim" vale um pedido só.
-        self._resposta_usada = dt.datetime.now()
         # Para o laço principal: ("executar", texto) e ("notificar", texto).
         self._saidas: queue.Queue[tuple[str, str]] = queue.Queue()
         # Por grupo (jid): as respostas da última hora, até onde já leu e até
@@ -211,13 +209,16 @@ class GrupoFamilia(threading.Thread):
     def _mensagens(self, jid: str, quantas: int = 15) -> list[Msg]:
         """Mais antiga primeiro."""
         linhas = self.whatsapp._consultar(
-            "SELECT sender, is_from_me, content, timestamp, id, media_type FROM messages WHERE chat_jid = ? "
+            "SELECT sender, is_from_me, content, timestamp, id, media_type, filename FROM messages WHERE chat_jid = ? "
             "ORDER BY timestamp DESC LIMIT ?", (jid, quantas))
         feitos = self._audios.todas(jid) if self._audios else {}
         dos_bots = self._audios.do_bot(jid) if self._audios else {}
         saida = []
-        for s, eu, c, t, i, midia in reversed(linhas):
+        for s, eu, c, t, i, midia, arquivo in reversed(linhas):
             texto = c or "(mídia)"
+            if midia and midia != "audio":   # 14/11: a pasta do grupo ("guarda isso")
+                texto = (f"[{midia}" + (f": {arquivo}" if arquivo and midia == "document" else "") + "] "
+                         + (c or "")).strip()
             if midia == "audio":
                 texto = audios.Audios.como_texto(feitos.get(str(i or "")))
                 bot = next((p for p, n in NOMES.items() if n == dos_bots.get(str(i or ""))), None)
@@ -226,6 +227,27 @@ class GrupoFamilia(threading.Thread):
             saida.append(Msg(self._quem(s or "", bool(eu), texto if eu else c or ""), texto,
                              self.whatsapp._quando(t), str(i or ""), "eu" if eu else (s or ""), midia or ""))
         return saida
+
+    def _midia_recente(self, jid: str, de: str = "", nome: str = ""):
+        """A mensagem mais recente do grupo com arquivo/foto/vídeo (o "guarda isso")."""
+        linhas = self.whatsapp._consultar(
+            "SELECT id, sender, is_from_me, filename, file_length, media_type, content FROM messages "
+            "WHERE chat_jid = ? AND media_type IN ('document', 'image', 'video') "
+            "ORDER BY timestamp DESC LIMIT 30", (jid,))
+        alvo_de, alvo_nome = normalizar(de), normalizar(nome)
+        for id_msg, remetente, eu, arquivo, tamanho, tipo, conteudo in linhas:
+            if eu and de_bot(conteudo or ""):
+                continue
+            quem = self._quem(remetente or "", bool(eu))
+            if alvo_de and alvo_de not in normalizar(quem):
+                continue
+            if alvo_nome and alvo_nome not in normalizar(arquivo or ""):
+                continue
+            if not arquivo or tipo != "document":
+                ext = {"image": ".jpg", "video": ".mp4"}.get(tipo, "")
+                arquivo = (arquivo or f"{tipo} de {quem}") + ("" if Path(arquivo or "").suffix else ext)
+            return str(id_msg), remetente or "", quem, arquivo, int(tamanho or 0), tipo
+        return None
 
     def _mandar(self, jid: str, texto: str, persona: str = "jarvis") -> None:
         self.whatsapp.enviar(jid, f"{PREFIXOS[persona]} {texto.strip()}")
@@ -313,63 +335,11 @@ class GrupoFamilia(threading.Thread):
                 except Exception:
                     pass  # ponte fora, banco ocupado: na próxima volta
 
-    def _aprovacoes_pelo_whatsapp(self) -> None:
-        """O pedido ao dono que o app não recebeu (app fechado, sem internet,
-        Tailscale fora) vai para o WhatsApp dele, no chat com ele mesmo, e ele
-        responde "sim" ou "não" ali. Só quando o app não funciona (decisão do
-        Léo, 25/10/2026): com o app conectado desde antes do pedido, fica lá."""
-        pendentes = [a for a in aprovacoes.pendentes() if a.get("origem") == "grupo"]
-        ids = {a["id"] for a in pendentes}
-        self._pelo_whats = {i: q for i, q in self._pelo_whats.items() if i in ids}
-        self._pelo_app &= ids
-        eu = ""
-        for a in pendentes:
-            if a["id"] in self._pelo_whats or a["id"] in self._pelo_app \
-                    or time.time() - a["criado"] < ESPERA_DO_APP_S:
-                continue
-            desde = self._app_desde()
-            if desde is not None and desde <= a["criado"]:
-                self._pelo_app.add(a["id"])  # o app estava lá: recebeu
-                continue
-            eu = eu or self.whatsapp.meu_jid()
-            if not eu:
-                return
-            ate = dt.datetime.fromtimestamp(a["expira_em"]).strftime("%H:%M")
-            onde = f"no grupo \"{self._nome(a['jid'])}\"" if a.get("jid") else "no grupo"
-            ok, _ = self.whatsapp.enviar(eu, f"{PREFIXO} {a['quem']} pediu {onde}: "
-                                             f"\"{a['pedido']}\". O app não está conectado, então pergunto "
-                                             f"aqui: responde *sim* para liberar ou *não* para recusar "
-                                             f"(vale até {ate}).")
-            if ok:
-                self._pelo_whats[a["id"]] = dt.datetime.now()
-        if not self._pelo_whats:
-            return
-        eu = eu or self.whatsapp.meu_jid()
-        if not eu:
-            return
-        # A resposta: "sim" ou "não" curtinho, escrita por ele depois do pedido
-        # (a ponte não guarda o que o Jarvis manda; o que aparece veio dele).
-        desde = max(min(self._pelo_whats.values()), self._resposta_usada)
-        for quando, texto in sorted(self.whatsapp.eu_mandei_desde(eu, desde)):
-            if texto.startswith(PREFIXO) or len(normalizar(texto).split()) > 3:
-                continue
-            sim = sim_ou_nao(texto)
-            antes = [(q, i) for i, q in self._pelo_whats.items() if q < quando]
-            if sim is None or not antes:
-                continue
-            _, id_pedido = max(antes)  # o pedido mais recente antes da resposta
-            del self._pelo_whats[id_pedido]
-            self._resposta_usada = quando
-            resultado = aprovacoes.responder(id_pedido, sim)
-            self.whatsapp.enviar(eu, f"{PREFIXO} " + {"aprovado": "Liberado, já vou fazer.",
-                                                      "recusado": "Recusado, aviso no grupo."}
-                                 .get(resultado, "Esse pedido já tinha vencido."))
-            if not self._pelo_whats:
-                return
-
     def _uma_volta(self) -> None:
         jids = self._jids()
-        self._aprovacoes_pelo_whatsapp()
+        # 14/11/2026: o pedido ao dono NUNCA vai pro WhatsApp dele (é o mesmo número: não
+        # notifica). Vai pela notificação do app NOVA (o app busca /aprovacao sozinho) e,
+        # se ele está no PC, ela fala.
         for a in aprovacoes.resolvidas("grupo"):
             # O pedido volta para o grupo de onde veio (os antigos, sem jid: o primeiro).
             jid = a.get("jid") or (jids[0] if jids else "")
@@ -377,14 +347,30 @@ class GrupoFamilia(threading.Thread):
                 continue
             nome = self._nome(jid)
             if a["estado"] == "aprovado":
+                caminho = pasta.pasta(jid)
+                onde = (f" A pasta deste grupo no PC é {caminho} (ferramenta pasta_do_grupo, grupo \"{jid}\"): "
+                        "se o pedido é um arquivo, ache-o no PC, ponha nessa pasta com pasta_do_grupo (acao por) "
+                        "e mande no grupo com whatsapp_mandar (o caminho da cópia em `arquivo`)."
+                        if caminho else
+                        " Se o pedido é um arquivo, crie a pasta do grupo com pasta_do_grupo (acao criar), "
+                        "ponha o arquivo nela (acao por) e mande no grupo com whatsapp_mandar (a cópia em `arquivo`).")
+                persona = a.get("persona") or "jarvis"
                 self._saidas.put(("executar",
                     f"[Pedido de {a['quem']} no grupo \"{nome}\" do WhatsApp, APROVADO pelo "
                     f"{self._dono()} no celular] {a['pedido']}\n"
-                    f"Faça o pedido. Depois responda no grupo com a ferramenta whatsapp_mandar "
-                    f"(jid {jid}, nome \"{nome}\"), começando o texto com \"{PREFIXO}\"."))
+                    f"Faça o pedido.{onde} Depois responda no grupo com a ferramenta whatsapp_mandar "
+                    f"(jid {jid}, nome \"{nome}\"), começando o texto com \"{PREFIXOS[persona]}\" e falando "
+                    f"do jeito {'da Friday' if persona == 'friday' else 'do Jarvis'}, na primeira pessoa."))
             else:
-                motivo = "não liberou" if a["estado"] == "recusado" else "não respondeu a tempo"
-                self._mandar(jid, f"O {self._dono()} {motivo} o pedido de {a['quem']}.")
+                # 14/11/2026: nada de frase pronta. Quem recebeu o pedido conta, do jeito dela.
+                motivo = "disse que não" if a["estado"] == "recusado" else "não respondeu a tempo"
+                persona = a.get("persona") or "jarvis"
+                try:
+                    asyncio.run(self._atender(jid, persona, [], acontecido=(
+                        f"O pedido que {a['quem']} te fez («{a['pedido']}») e que você levou ao "
+                        f"{self._dono()}: ele {motivo}. Conte isso para {a['quem']} no grupo, do seu jeito.")))
+                except Exception:
+                    pass
         for jid in jids:
             try:
                 self._volta_do_grupo(jid)
@@ -449,7 +435,7 @@ class GrupoFamilia(threading.Thread):
     # -- o Claude, trancado --------------------------------------------------------
 
     async def _atender(self, jid: str, persona: str, chamadas: list[Msg], seguidas: list[Msg] | None = None,
-                       recados_da_hora: list[str] | None = None) -> None:
+                       recados_da_hora: list[str] | None = None, acontecido: str = "") -> None:
         seguidas = seguidas or []
         nome = NOMES[persona]
         from claude_agent_sdk import (ClaudeAgentOptions, HookMatcher, create_sdk_mcp_server, query,
@@ -493,15 +479,88 @@ class GrupoFamilia(threading.Thread):
                             self._nome(jid))
             return _t("O dono foi avisado.")
 
-        @tool("pedir_ao_dono", "Pede ao dono, no celular dele, para liberar um pedido que mexe no PC ou nas "
-              "coisas dele. Se ele aprovar, a NOVA do PC faz.", {"quem": str, "pedido": str})
+        @tool("pedir_ao_dono", "Pede ao dono para liberar um pedido que mexe no PC ou nas coisas dele (ou um "
+              "arquivo dele que não está na pasta do grupo, ou está velho). Chega como notificação do app NOVA "
+              "no celular dele (Sim/Não) e, se ele estiver no PC, você fala com ele lá. Se ele liberar, a NOVA do "
+              "PC faz. `fala_pro_dono`: o que VOCÊ diria pra ele no PC, do seu jeito, curto (quem pediu e o quê). "
+              "`arquivo`: true se o pedido é um arquivo pra pasta do grupo.",
+              {"quem": str, "pedido": str, "fala_pro_dono": str, "arquivo": bool})
         async def pedir_ao_dono(args):
-            a = aprovacoes.criar(str(args.get("quem") or "alguém"), str(args.get("pedido") or ""), jid=jid)
+            de_arquivo = bool(args.get("arquivo"))
+            a = aprovacoes.criar(str(args.get("quem") or "alguém"), str(args.get("pedido") or ""), jid=jid,
+                                 persona=persona, fala=str(args.get("fala_pro_dono") or ""),
+                                 validade_s=VALIDADE_DO_ARQUIVO_S if de_arquivo else aprovacoes.VALIDADE_S)
             self._saidas.put(("aprovacao", a["id"]))
-            return _t(f"Pedi para o {self._dono()} liberar (vale por 5 minutos). Avise no grupo.")
+            prazo = "1 hora" if de_arquivo else "5 minutos"
+            return _t(f"O pedido foi pro {self._dono()} (vale por {prazo}). Se ele liberar, a NOVA do PC faz; "
+                      "se ele disser não ou não responder, você fica sabendo e conta. Diga no grupo, do seu "
+                      "jeito e na primeira pessoa, o que vai acontecer.")
+
+        # -- a pasta do grupo no HD (14/11/2026) ----------------------------------
+
+        @tool("pasta_do_grupo", "A pasta DESTE grupo no PC do dono (no HD, só deste grupo). acao \"ver\": o que "
+              "tem nela; acao \"criar\": cria (qualquer um do grupo pode pedir; se já existe, diz).",
+              {"acao": str})
+        async def pasta_do_grupo(args):
+            acao = str(args.get("acao") or "ver").strip().lower()
+            if acao == "criar":
+                p, ja = pasta.criar(jid, self._nome(jid))
+                return _t("A pasta deste grupo JÁ existia; segue a mesma." if ja else "Pasta do grupo criada.")
+            if pasta.pasta(jid) is None:
+                return _t("Este grupo ainda não tem pasta (dá pra criar com acao criar).")
+            itens = pasta.listar(jid)
+            if not itens:
+                return _t("A pasta do grupo existe e está vazia.")
+            linhas = []
+            for it in itens:
+                mb = it["tamanho"] / (1 << 20)
+                linhas.append(f"- {it['nome']} ({mb:.1f} MB, entrou {it['quando'][:16].replace('T', ' ')}, "
+                              f"por {it['quem']})" + (" — o dono MEXEU NO ORIGINAL depois desta cópia: esta "
+                                                      "pode estar velha" if it["original_mudou"] else ""))
+            return _t("Na pasta do grupo:\n" + "\n".join(linhas))
+
+        @tool("mandar_da_pasta", "Manda no grupo um arquivo que está na pasta DESTE grupo (só dela). `texto`: "
+              "a legenda, do seu jeito (pode ficar vazio).", {"arquivo": str, "texto": str})
+        async def mandar_da_pasta(args):
+            try:
+                caminho = pasta.para_mandar(jid, str(args.get("arquivo") or ""))
+            except pasta.PastaErro as e:
+                return _t(f"Não deu: {e}. Veja a lista com pasta_do_grupo.")
+            legenda = str(args.get("texto") or "").strip()
+            ok, erro = await asyncio.to_thread(self.whatsapp.enviar, jid,
+                                               f"{PREFIXOS[persona]} {legenda}".strip(), str(caminho))
+            if not ok:
+                return _t(f"A ponte do WhatsApp não mandou ({erro}).")
+            mandadas.append(f"[arquivo {caminho.name}] {legenda}")
+            self._abrir(jid, persona, chamadas + seguidas)
+            return _t("Arquivo mandado no grupo.")
+
+        @tool("guardar_na_pasta", "Guarda na pasta DESTE grupo um arquivo que alguém MANDOU no grupo (a mensagem "
+              "mais recente com arquivo/foto/vídeo; `de`: de quem, se precisar; `nome`: parte do nome do "
+              "arquivo, se precisar). Nunca substitui nada (mesmo nome vira \"(2)\"). Até 1 GB por arquivo, 10 GB "
+              "por pasta.", {"de": str, "nome": str})
+        async def guardar_na_pasta(args):
+            if pasta.pasta(jid) is None:
+                return _t("Este grupo ainda não tem pasta (crie com pasta_do_grupo, acao criar, se fizer sentido).")
+            msg = self._midia_recente(jid, str(args.get("de") or ""), str(args.get("nome") or ""))
+            if msg is None:
+                return _t("Não achei arquivo, foto ou vídeo recente no grupo com isso.")
+            id_msg, remetente, quem, arquivo, tamanho, tipo = msg
+            if tamanho and tamanho > pasta.LIMITE_ARQUIVO:
+                return _t("Esse arquivo passa de 1 GB, o limite por arquivo.")
+            baixado = await asyncio.to_thread(self.whatsapp.baixar, jid, id_msg)
+            if not baixado:
+                return _t("Não consegui baixar o arquivo do WhatsApp agora.")
+            nome_final = arquivo or Path(baixado).name
+            try:
+                salvo = await asyncio.to_thread(pasta.guardar, jid, Path(baixado), nome_final, quem)
+            except pasta.PastaErro as e:
+                return _t(f"Não deu pra guardar: {e}.")
+            return _t(f"Guardado na pasta do grupo como \"{salvo.name}\".")
 
         servidor = create_sdk_mcp_server("grupo", tools=[responder, responder_em_audio, nao_era_comigo,
-                                                         pedir_ao_dono])
+                                                         pedir_ao_dono, pasta_do_grupo, mandar_da_pasta,
+                                                         guardar_na_pasta])
 
         casa = memorias.pasta_do_grupo(jid)
 
@@ -516,8 +575,9 @@ class GrupoFamilia(threading.Thread):
                 return {}
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                "permissionDecisionReason": f"Neste grupo você não pode {motivo}. Se a pessoa "
-                                            "precisa disso, use pedir_ao_dono; senão, resolva de outro jeito."}}
+                "permissionDecisionReason": f"Bloqueado: daqui do grupo não dá pra {motivo}. Se a pessoa "
+                                            "precisa disso, use pedir_ao_dono; senão, resolva de outro jeito. "
+                                            "Pro grupo, explique do seu jeito, sem sair do personagem."}}
 
         casa.mkdir(parents=True, exist_ok=True)
         nome_grupo = self._nome(jid)
@@ -536,6 +596,14 @@ class GrupoFamilia(threading.Thread):
         )
         conversa = "\n".join(f"[{m.quando:%H:%M}] {m.quem}: {m.texto}" for m in self._mensagens(jid, 15))
         agora = dt.datetime.now().astimezone()
+        if acontecido:
+            pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M} (fuso UTC{agora:%z}).\n\n"
+                      "As últimas mensagens do grupo, para contexto:\n" + conversa +
+                      f"\n\nACONTECEU: {acontecido}\nMande com `responder` (ou `responder_em_audio`, se a "
+                      "pessoa falou com você por áudio).")
+            async for _ in query(prompt=pedido, options=opcoes):
+                pass
+            return
         if recados_da_hora:
             pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M} (fuso UTC{agora:%z}).\n\n"
                       "As últimas mensagens do grupo, para contexto:\n" + conversa +

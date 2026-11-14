@@ -60,7 +60,7 @@ class WhatsAppFalso:
 
     def _consultar(self, _sql, args):
         jid, quantas = args
-        return [m + ("",) for m in reversed(self.msgs.get(jid, []))][:quantas]  # + tipo de mídia
+        return [m + ("", "") for m in reversed(self.msgs.get(jid, []))][:quantas]  # + tipo de mídia e nome do arquivo
 
     def chega(self, jid, quem, texto, eu=False):
         self.n += 1
@@ -115,8 +115,13 @@ def main() -> int:
     detalhes: list[tuple[str, str, list, list]] = []
     responde = {"sim": True}
 
-    async def atender_falso(jid, persona, chamadas, seguidas=None, recados_da_hora=None):
+    contados: list[tuple[str, str, str]] = []
+
+    async def atender_falso(jid, persona, chamadas, seguidas=None, recados_da_hora=None, acontecido=""):
         seguidas = seguidas or []
+        if acontecido:   # 14/11: o "não liberou" é ela que conta (nada de frase pronta)
+            contados.append((jid, persona, acontecido))
+            return
         atendidos.append((jid, [m.texto for m in chamadas + seguidas]))
         detalhes.append((jid, persona, [m.texto for m in chamadas], [m.texto for m in seguidas]))
         if responde["sim"]:  # como se ele tivesse usado o `responder`: abre a conversa com quem falou
@@ -194,12 +199,13 @@ def main() -> int:
     checa("o limite é 50", familia.MAX_POR_HORA == 50)
 
     print("-- V5. pedido aprovado volta pro grupo de onde veio --")
-    a = aprovacoes.criar("Pedro", "abre o Spotify", jid=B)
+    a = aprovacoes.criar("Pedro", "abre o Spotify", jid=B, persona="friday")
     aprovacoes.responder(a["id"], False)
     w.mandadas.clear()
     g._uma_volta()
-    checa("o 'não liberou' vai pro grupo dos Amigos",
-          len(w.mandadas) == 1 and w.mandadas[0][0] == B and "não liberou" in w.mandadas[0][1], w.mandadas)
+    checa("o 'não' volta pro grupo dos Amigos, contado por quem recebeu (sem frase pronta)",
+          w.mandadas == [] and len(contados) == 1 and contados[0][0] == B and contados[0][1] == "friday"
+          and "disse que não" in contados[0][2], (w.mandadas, contados))
     a = aprovacoes.criar("Tia", "toca música", jid=A)
     aprovacoes.responder(a["id"], True)
     g._uma_volta()
