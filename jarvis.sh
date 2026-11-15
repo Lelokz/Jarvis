@@ -75,6 +75,7 @@ fi
 
 if [ -x "$PONTE_NOVA/ponte-nova" ] && [ -f "$PONTE_NOVA/store/whatsapp.db" ] && ! ponte_nova_ligada; then
   ( cd "$PONTE_NOVA" && umask 077 && NOVA_PORTA=8081 NOVA_ARQUIVO="$PONTE_NOVA/store/arquivo.db" \
+      NOVA_LIGACOES=1 NOVA_PORTA_LIGACAO=8082 \
       nohup ./ponte-nova >> "$PONTE_NOVA/ponte-nova.log" 2>&1 & )
 fi
 

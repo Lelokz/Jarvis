@@ -2598,6 +2598,11 @@ def conversar(cfg: config.Config) -> int:
                                      falar=lambda p, t: voz_no_whats.gravar(
                                          voz_friday if p == "friday" and voz_friday else voz, t))
                 grupo.start()
+                # As ligações (14/11/2026): só no número próprio da NOVA (a ponte dela atende).
+                if agente.whatsapp.nova is not None:
+                    from jarvis.grupo.ligacao import Ligacoes
+                    Ligacoes(grupo, transcritor.transcrever_mensagem,
+                             lambda p: voz_friday if p == "friday" and voz_friday else voz).start()
             proximo_whats = time.monotonic() + cfg.whatsapp.intervalo_s
             proximo_desligar = 0.0
             # O alerta do Monitor do Sistema: lê o PC na thread dele e deixa as falas aqui.
