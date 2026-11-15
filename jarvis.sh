@@ -44,6 +44,11 @@ FRIDAY_ON="$(sed -n '/^\[friday\]/,/^\[/s/^ligada *= *\(true\|false\).*/\1/p' co
 # A porta do celular (porta_remota.py): só em 127.0.0.1; o `tailscale serve`
 # a leva para os aparelhos do Léo.
 porta_ligada() { pgrep -f "$PROJETO/porta_remota.py" > /dev/null; }
+# O microfone sem eco (15/11/2026): um PipeWire à parte, só com o cancelamento de eco.
+# Só com a marca sem-eco-ligado (ativado com o Léo no PC); sem ela, nada muda.
+SEM_ECO_CONF="$PROJETO/sistema/nova-sem-eco.conf"
+SEM_ECO_MARCA="$HOME/.local/share/jarvis/sem-eco-ligado"
+sem_eco_ligado() { pgrep -f "pipewire -c $SEM_ECO_CONF" > /dev/null; }
 MOTOR="$(sed -n 's/^motor *= *"\(.*\)".*/\1/p' config.toml | head -1)"
 
 if [ "${1:-}" = "--desligar" ]; then
@@ -52,6 +57,7 @@ if [ "${1:-}" = "--desligar" ]; then
   pkill -TERM -f "$PROJETO/assistente.py"
   pkill -TERM -f "^./whatsapp-bridge$"
   pkill -TERM -f "^./ponte-nova$"
+  pkill -TERM -f "pipewire -c $SEM_ECO_CONF"
   pkill -TERM -f "$PROJETO/servidor_voz.py"
   pkill -TERM -f "$PROJETO/servidor_rvc.py"
   pkill -TERM -f "$PROJETO/servidor_friday.py"
@@ -71,6 +77,13 @@ if [ -x "$PONTE_WHATS/whatsapp-bridge" ] && [ -f "$PONTE_WHATS/store/whatsapp.db
   # umask 077: o que a ponte criar (banco, log) só o dono lê.
   ( cd "$PONTE_WHATS" && umask 077 && nohup ./whatsapp-bridge \
       >> "$HOME/.local/share/jarvis/whatsapp-bridge.log" 2>&1 & )
+fi
+
+# Antes da NOVA abrir o microfone: ela escolhe o sem eco se ele já existir.
+if [ -f "$SEM_ECO_MARCA" ] && [ -f "$SEM_ECO_CONF" ] && ! sem_eco_ligado; then
+  mkdir -p logs
+  nohup pipewire -c "$SEM_ECO_CONF" >> "$PROJETO/logs/sem-eco.log" 2>&1 &
+  sleep 1
 fi
 
 if [ -x "$PONTE_NOVA/ponte-nova" ] && [ -f "$PONTE_NOVA/store/whatsapp.db" ] && ! ponte_nova_ligada; then

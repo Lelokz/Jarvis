@@ -30,6 +30,8 @@ WINDOWS = os.name == "nt"
 # No Linux é o "pulse" do PortAudio (que obedece PULSE_SINK/PULSE_SOURCE); no Windows,
 # uma marca que aparelho() troca pelo número do aparelho escolhido.
 DISPOSITIVO = "nova:escolha" if WINDOWS else "pulse"
+# A entrada do microfone sem eco (sistema/nova-sem-eco.conf, 15/11/2026).
+SEM_ECO = "nova_sem_eco"
 
 
 def _directsound() -> tuple[list[dict], dict]:
@@ -179,6 +181,10 @@ def aplicar() -> None:
             existentes = {s.name for s in p.sink_list()} | {s.name for s in p.source_list()}
     except Exception:
         existentes = set()
+    # 15/11/2026: o microfone sem eco (sistema/nova-sem-eco.conf). Sem microfone escolhido
+    # nos Ajustes ("" = o padrão), a NOVA ouve por ele quando ele existe.
+    if not atual["entrada"] and SEM_ECO in existentes:
+        atual = dict(atual, entrada=SEM_ECO)
     for chave, variavel in (("saida", "PULSE_SINK"), ("entrada", "PULSE_SOURCE")):
         if atual[chave] and atual[chave] in existentes:
             os.environ[variavel] = atual[chave]
