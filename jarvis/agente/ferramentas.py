@@ -500,7 +500,28 @@ def _ferramentas_da_pasta(whatsapp) -> list:
                        "recusado": "Recusado: quem pediu fica sabendo pelo grupo."}.get(
             r, "Esse pedido já tinha vencido ou já foi respondido."))
 
-    return [_pasta, _pedido]
+    @tool("privado_quem_e",
+          "O número da NOVA (14/11/2026): alguém escreveu pra ela no privado sem o WhatsApp mostrar o número, "
+          "e ela perguntou quem é. Quando ele disser quem é, ache o contato com whatsapp_contatos e passe "
+          "`perfil` (o nome de perfil que a notificação mostrou) e `contato_jid` (o contato que ele disse).",
+          {"perfil": str, "contato_jid": str})
+    async def _quem_e(args):
+        from jarvis.grupo import privado
+        falta = privado.pendentes()
+        alvo = normalizar(str(args.get("perfil") or ""))
+        achados = [j for j, perfil in falta.items() if alvo and alvo in normalizar(perfil)] or \
+            (list(falta) if len(falta) == 1 else [])
+        if len(achados) != 1:
+            return _texto("Não sei de quem é: " + (", ".join(f'"{p}"' for p in falta.values()) or
+                                                   "não tem ninguém esperando") + ".", True)
+        telefone = whatsapp.telefone_de(str(args.get("contato_jid") or ""))
+        if not telefone:
+            return _texto("Não achei o telefone desse contato.", True)
+        privado.resolver_pendente(achados[0], telefone)
+        return _texto(f"Guardado: é {whatsapp.nome_de(telefone + '@s.whatsapp.net')}. Na próxima mensagem dela, "
+                      "a NOVA já responde (se essa pessoa conversou com ele em 2026).")
+
+    return [_pasta, _pedido, _quem_e]
 
 
 def _ferramentas_de_lembrar(casa: Path, sessao_atual) -> list:

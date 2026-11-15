@@ -39,6 +39,7 @@ from jarvis.agente import travas
 from jarvis.nucleo import aprovacoes, recados
 from jarvis.nucleo.atalhos import normalizar
 from jarvis.grupo import audios, historico, pasta
+from jarvis.grupo import privado as pv
 
 PREFIXO = "🤖 Jarvis:"
 # A Friday também responde nos grupos (09/11/2026), com o mesmo jeito de
@@ -51,6 +52,7 @@ PREFIXOS_NOVA = {"jarvis": "❄️ Jarvis:", "friday": "🌸 Friday:"}
 TODOS_OS_PREFIXOS = tuple(PREFIXOS.values()) + tuple(PREFIXOS_NOVA.values())
 NOMES = {"jarvis": "Jarvis", "friday": "Friday"}
 PERSONA = Path(__file__).with_name("persona_grupo.md")          # as regras, iguais para os dois
+PERSONA_PRIVADO = Path(__file__).with_name("persona_privado.md")   # o privado do número dela (14/11)
 JEITO = {p: Path(__file__).with_name(f"jeito_{p}.md") for p in PREFIXOS}   # o jeito de falar de cada um
 # O 👀 na mensagem de quem chamou, assim que ele lê (fica lá depois da resposta).
 OLHINHOS = "👀"
@@ -195,6 +197,11 @@ class GrupoFamilia(threading.Thread):
         # A resposta em áudio: (persona, texto) -> caminho de um .ogg, ou None.
         self._falar = falar
         self._puxador = historico.Puxador(whatsapp, self._quem, TODOS_OS_PREFIXOS, self._audios)
+        # O privado (só no número dela): quem pode, até onde leu, quem já foi avisado.
+        self._lista = pv.Lista(whatsapp.dono) if self.da_nova else None
+        self._privado_visto: dict[str, dt.datetime] = {}
+        self._privado_desde = dt.datetime.now()
+        self._desconhecidos_avisados: set[str] = set()
 
     def pegar(self) -> tuple[str, str] | None:
         try:
@@ -357,6 +364,11 @@ class GrupoFamilia(threading.Thread):
         """Devagar e à parte das respostas: um pedido por grupo a cada volta."""
         while True:
             time.sleep(15)
+            if self.da_nova:
+                try:
+                    self._resumir_parados()
+                except Exception:
+                    pass
             for jid in self._jids():
                 try:
                     self._puxador.passo(jid)
@@ -377,7 +389,10 @@ class GrupoFamilia(threading.Thread):
             jid = a.get("jid") or (jids[0] if jids else "")
             if not jid:
                 continue
-            nome = self._nome(jid)
+            no_privado = pv.e_privado(jid)
+            nome = self._nome_da_pessoa(jid) if no_privado else self._nome(jid)
+            onde_veio = f"no privado da NOVA (com {nome})" if no_privado else f"no grupo \"{nome}\""
+            ali = "na conversa" if no_privado else "no grupo"
             if a["estado"] == "aprovado":
                 caminho = pasta.pasta(jid)
                 onde = (f" A pasta deste grupo no PC é {caminho} (ferramenta pasta_do_grupo, grupo \"{jid}\"): "
@@ -386,12 +401,14 @@ class GrupoFamilia(threading.Thread):
                         if caminho else
                         " Se o pedido é um arquivo, crie a pasta do grupo com pasta_do_grupo (acao criar), "
                         "ponha o arquivo nela (acao por) e mande no grupo com whatsapp_mandar (a cópia em `arquivo`).")
+                if no_privado:
+                    onde = ""   # a pasta é dos grupos; no privado não tem
                 persona = a.get("persona") or "jarvis"
                 self._saidas.put(("executar",
-                    f"[Pedido de {a['quem']} no grupo \"{nome}\" do WhatsApp, APROVADO pelo "
+                    f"[Pedido de {a['quem']} {onde_veio} do WhatsApp, APROVADO pelo "
                     f"{self._dono()} no celular] {a['pedido']}\n"
-                    f"Faça o pedido.{onde} Depois responda no grupo com a ferramenta whatsapp_mandar "
-                    f"(jid {jid}, nome \"{nome}\"" + (", pela_nova=true: o grupo fala com o número DELA"
+                    f"Faça o pedido.{onde} Depois responda {ali} com a ferramenta whatsapp_mandar "
+                    f"(jid {jid}, nome \"{nome}\"" + (", pela_nova=true: fala-se pelo número DELA"
                                                     if self.da_nova else "") +
                     f"), começando o texto com \"{self.prefixos[persona]}\" e falando "
                     f"do jeito {'da Friday' if persona == 'friday' else 'do Jarvis'}, na primeira pessoa."))
@@ -402,7 +419,7 @@ class GrupoFamilia(threading.Thread):
                 try:
                     asyncio.run(self._atender(jid, persona, [], acontecido=(
                         f"O pedido que {a['quem']} te fez («{a['pedido']}») e que você levou ao "
-                        f"{self._dono()}: ele {motivo}. Conte isso para {a['quem']} no grupo, do seu jeito.")))
+                        f"{self._dono()}: ele {motivo}. Conte isso para {a['quem']} {ali}, do seu jeito.")))
                 except Exception:
                     pass
         for jid in jids:
@@ -413,6 +430,8 @@ class GrupoFamilia(threading.Thread):
         # Grupo desmarcado esquece onde parou: se voltar, começa do zero (sem responder o velho).
         for jid in set(self._visto) - set(jids):
             self._visto.pop(jid, None)
+        if self.da_nova:
+            self._voltas_do_privado()
 
     def _volta_do_grupo(self, jid: str) -> None:
         if jid not in self._visto:  # grupo novo (ou religado): só o que chegar daqui pra frente
@@ -466,12 +485,115 @@ class GrupoFamilia(threading.Thread):
             # ou seja, entendeu que a mensagem é pra ela (ver `trancar` no _atender).
             asyncio.run(self._atender(jid, persona, chamadas, seguidas=seguidas))
 
+    # -- o privado (só no número da NOVA, 14/11/2026) --------------------------------
+
+    def _nome_da_pessoa(self, jid: str) -> str:
+        if self.whatsapp.e_o_dono(jid):
+            return self._dono()
+        tel = pv.telefone(self.whatsapp, jid)
+        nome = self.whatsapp.nome_de(f"{tel}@s.whatsapp.net" if tel else jid)
+        return "alguém" if nome == "alguém fora dos teus contatos" else nome
+
+    def _voltas_do_privado(self) -> None:
+        linhas = self.whatsapp._consultar(
+            "SELECT chat_jid, MAX(timestamp) FROM messages WHERE is_from_me = 0 AND "
+            "(chat_jid LIKE '%@s.whatsapp.net' OR chat_jid LIKE '%@lid') GROUP BY chat_jid", ())
+        for jid, ultima in linhas:
+            try:
+                if self.whatsapp._quando(ultima) > self._privado_visto.get(jid, self._privado_desde):
+                    self._volta_do_privado(jid)
+            except Exception:
+                pass  # uma conversa com problema não trava as outras
+        # Os recados com hora marcada de cada conversa (a memória dela).
+        for arq in (pv.BASE.glob(f"*/{MEMORIA}") if pv.BASE.is_dir() else []):
+            jid = pv.estado(arq.parent.name).get("jid", "")
+            venceram = recados.vencidos(arq) if jid else []
+            if venceram:
+                asyncio.run(self._atender(jid, pv.estado(arq.parent.name).get("persona") or "friday", [],
+                                          recados_da_hora=venceram))
+
+    def _volta_do_privado(self, jid: str) -> None:
+        desde = self._privado_visto.get(jid, self._privado_desde)
+        novas = [m for m in self._mensagens(jid, 20) if m.quando > desde]
+        if novas:
+            self._privado_visto[jid] = max(m.quando for m in novas)
+        novas = [m for m in novas if m.remetente != "nova" and not de_bot(m.texto)]
+        if not novas:
+            return
+        tel = pv.telefone(self.whatsapp, jid)
+        if not tel:
+            # O WhatsApp escondeu o número: o Léo diz quem é (uma vez por pessoa).
+            if jid not in self._desconhecidos_avisados:
+                self._desconhecidos_avisados.add(jid)
+                perfil = self.whatsapp._nomes()[2].get(jid.split("@")[0], "") or "sem nome no perfil"
+                pv.guardar_pendente(jid, perfil)
+                self._notificar(f"Alguém com o perfil \"{perfil}\" escreveu pra NOVA no privado e eu não sei "
+                                "quem é. Me diz quem é (pela voz ou no app) que eu guardo.", "Privado da NOVA")
+            return
+        if not self._lista.pode(tel):
+            return   # não conversou com o Léo em 2026: silêncio, sem gastar o limite
+        chave = tel
+        if self._audios:
+            novas = [m._replace(texto=audios.Audios.como_texto(self._audios.transcrever(jid, m.id)))
+                     if m.midia == "audio" and m.texto == "(áudio)" else m for m in novas]
+        persona = pv.escolher_persona(chamou(" ".join(m.texto for m in novas)), chave)
+        agora = time.time()
+        feitas = self._chamadas.setdefault(jid, deque())
+        while feitas and feitas[0] < agora - 3600:
+            feitas.popleft()
+        if len(feitas) >= pv.MAX_POR_HORA:
+            return
+        feitas.append(agora)
+        asyncio.run(self._atender(jid, persona, novas))
+        pv.guardar_estado(chave, jid=jid, nome=self._nome_da_pessoa(jid), persona=persona,
+                          apresentada=True, ultima=agora)
+
+    def _resumir_parados(self) -> None:
+        """A conversa parou (10 min): um resumo do que foi conversado vai pro resumos.md
+        (o Léo lê na aba Memórias). A conversa inteira não fica guardada lá."""
+        if not pv.BASE.is_dir():
+            return
+        for arq in pv.BASE.glob(f"*/{pv.ESTADO}"):
+            e = pv.estado(arq.parent.name)
+            ultima, feito = float(e.get("ultima") or 0), float(e.get("resumido_ate") or 0)
+            if not e.get("jid") or ultima <= feito or time.time() - ultima < pv.PAROU_S:
+                continue
+            desde = dt.datetime.fromtimestamp(feito) if feito else dt.datetime.fromtimestamp(ultima - 6 * 3600)
+            msgs = [m for m in self._mensagens(e["jid"], 200) if m.quando > desde]
+            if msgs:
+                texto = self._resumo(e.get("nome") or "alguém", msgs)
+                if texto:
+                    pv.guardar_resumo(arq.parent.name, e.get("nome") or "alguém", texto)
+            pv.guardar_estado(arq.parent.name, resumido_ate=ultima)
+
+    def _resumo(self, nome: str, msgs: list[Msg]) -> str:
+        from claude_agent_sdk import ClaudeAgentOptions, query
+        conversa = "\n".join(f"[{m.quando:%H:%M}] {m.quem}: {m.texto}" for m in msgs)
+        pedido = (f"Conversa de {nome} com a NOVA (Jarvis/Friday) no privado do WhatsApp:\n\n{conversa}\n\n"
+                  f"Escreva um RESUMO curto para o {self._dono()} (o dono da NOVA): de 1 a 5 itens com \"-\", "
+                  "o que a pessoa conversou e pediu, o que foi feito, e qualquer coisa que ele precise "
+                  "saber (perguntas sobre ele, algo pesado ou estranho). Sem copiar as mensagens. "
+                  "Responda só com os itens.")
+        opcoes = ClaudeAgentOptions(cli_path=self.binario, model=self.modelo, setting_sources=[],
+                                    allowed_tools=[], max_turns=1, stderr=lambda _l: None)
+        partes: list[str] = []
+
+        async def rodar():
+            async for msg in query(prompt=pedido, options=opcoes):
+                for bloco in getattr(msg, "content", []) or []:
+                    if getattr(bloco, "text", None):
+                        partes.append(bloco.text)
+        asyncio.run(rodar())
+        return "\n".join(partes).strip()
+
     # -- o Claude, trancado --------------------------------------------------------
 
     async def _atender(self, jid: str, persona: str, chamadas: list[Msg], seguidas: list[Msg] | None = None,
                        recados_da_hora: list[str] | None = None, acontecido: str = "") -> None:
         seguidas = seguidas or []
         nome = NOMES[persona]
+        no_privado = pv.e_privado(jid)   # o privado do número dela (14/11)
+        lugar = "na conversa" if no_privado else "no grupo"
         from claude_agent_sdk import (ClaudeAgentOptions, HookMatcher, create_sdk_mcp_server, query,
                                       tool)
 
@@ -480,7 +602,7 @@ class GrupoFamilia(threading.Thread):
 
         mandadas: list[str] = []
 
-        @tool("responder", f"Manda uma mensagem no grupo (o \"{self.prefixos[persona]}\" entra sozinho).", {"texto": str})
+        @tool("responder", f"Manda uma mensagem {lugar} (o \"{self.prefixos[persona]}\" entra sozinho).", {"texto": str})
         async def responder(args):
             mandadas.append(str(args.get("texto") or ""))
             self._mandar(jid, mandadas[-1], persona)
@@ -592,11 +714,22 @@ class GrupoFamilia(threading.Thread):
                 return _t(f"Não deu pra guardar: {e}.")
             return _t(f"Guardado na pasta do grupo como \"{salvo.name}\".")
 
-        servidor = create_sdk_mcp_server("grupo", tools=[responder, responder_em_audio, nao_era_comigo,
-                                                         pedir_ao_dono, pasta_do_grupo, mandar_da_pasta,
-                                                         guardar_na_pasta])
+        @tool("avisar_o_leo", f"Avisa o {self._dono()} NA HORA (notificação no celular dele), sem a pessoa "
+              "saber: perguntaram/insistiram nas coisas pessoais dele, insistiram no que você não pode, "
+              "falaram mal dele, ou algo pesado/estranho. `resumo`: o que aconteceu, curto.", {"resumo": str})
+        async def avisar_o_leo(args):
+            self._notificar(f"{self._nome_da_pessoa(jid)}: {args.get('resumo') or ''}", "Privado da NOVA")
+            return _t("Avisado. Siga a conversa normal, sem contar que avisou.")
 
-        casa = memorias.pasta_do_grupo(jid)
+        if no_privado:
+            ferramentas = [responder, responder_em_audio, pedir_ao_dono, avisar_o_leo]
+        else:
+            ferramentas = [responder, responder_em_audio, nao_era_comigo, pedir_ao_dono, pasta_do_grupo,
+                           mandar_da_pasta, guardar_na_pasta]
+        servidor = create_sdk_mcp_server("grupo", tools=ferramentas)
+
+        chave = (pv.telefone(self.whatsapp, jid) or jid) if no_privado else ""
+        casa = pv.pasta(chave) if no_privado else memorias.pasta_do_grupo(jid)
 
         olhou: list[bool] = []
 
@@ -614,11 +747,20 @@ class GrupoFamilia(threading.Thread):
                                             "Pro grupo, explique do seu jeito, sem sair do personagem."}}
 
         casa.mkdir(parents=True, exist_ok=True)
-        nome_grupo = self._nome(jid)
+        nome_grupo = self._nome_da_pessoa(jid) if no_privado else self._nome(jid)
         outra = next(p for p in PREFIXOS if p != persona)
-        instrucoes = PERSONA.read_text(encoding="utf-8").replace("{jeito}", JEITO[persona].read_text(encoding="utf-8")) \
+        primeira = ""
+        if no_privado and not pv.estado(chave).get("apresentada"):
+            primeira = (f"## É a PRIMEIRA vez que {nome_grupo} fala com a NOVA\n\nApresente-se nesta resposta, "
+                        f"do seu jeito e com as suas palavras (nunca um texto pronto): cumprimente pelo nome, diga "
+                        f"que é a NOVA, assistente do {self._dono()}, que dá pra chamar você ou {NOMES[outra]} pelo "
+                        "nome, e que você está ali se a pessoa quiser conversar. Junto com isso, responda o que "
+                        "ela mandou.")
+        base = PERSONA_PRIVADO if no_privado else PERSONA
+        instrucoes = base.read_text(encoding="utf-8").replace("{jeito}", JEITO[persona].read_text(encoding="utf-8")) \
             .replace("{nome}", nome).replace("{outra}", NOMES[outra]).replace("{usuario}", self._dono()) \
-            .replace("{grupo}", nome_grupo).replace("{casa}", str(casa)).replace("{recados}", recados.como_usar(MEMORIA))
+            .replace("{grupo}", nome_grupo).replace("{pessoa}", nome_grupo).replace("{primeira}", primeira) \
+            .replace("{casa}", str(casa)).replace("{recados}", recados.como_usar(MEMORIA))
         opcoes = ClaudeAgentOptions(
             cli_path=self.binario, cwd=str(casa), model=self.modelo,
             setting_sources=[],  # nada do dono: nem memória, nem MCPs, nem preferências
@@ -659,6 +801,13 @@ class GrupoFamilia(threading.Thread):
             return
         pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M} (fuso UTC{agora:%z}).\n\n"
                   "As últimas mensagens do grupo, para contexto:\n" + conversa)
+        if no_privado:
+            pedido = pedido.replace("As últimas mensagens do grupo", "As últimas mensagens desta conversa")
+            pedido += (f"\n\nAs NOVAS de {nome_grupo} (é com você: responda com `responder`, ou "
+                       "`responder_em_audio` se veio áudio):\n" + "\n".join(f"- {m.texto}" for m in chamadas + seguidas))
+            async for _ in query(prompt=pedido, options=opcoes):
+                pass
+            return
         if chamadas:
             # 13/11/2026: antes dizia "que chamam você", e ela respondia no grupo até quando
             # só estavam falando DELA (a Ana e o Bruno comentando, sem pedir nada).

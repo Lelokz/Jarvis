@@ -1460,7 +1460,7 @@ private fun ListaDeMemorias(modelo: Jarvis) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Realce), contentAlignment = Alignment.Center) {
-                    Text(when (m.tipo) { "personas" -> "★"; "recados" -> "⏰"; "grupo" -> "👥"; "pessoa" -> "👤"; "rotina" -> "↻"; "whatsapp" -> "💬"; "guardado" -> "📌"; else -> "•" },
+                    Text(when (m.tipo) { "personas" -> "★"; "recados" -> "⏰"; "grupo" -> "👥"; "pessoa" -> "👤"; "rotina" -> "↻"; "whatsapp" -> "💬"; "guardado" -> "📌"; "privado" -> "🔒"; else -> "•" },
                         color = Azul, fontSize = 17.sp)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1475,6 +1475,7 @@ private fun ListaDeMemorias(modelo: Jarvis) {
                         "rotina" -> "Rotina"
                         "whatsapp" -> "O que a NOVA te avisa do WhatsApp"
                         "guardado" -> "O que ela guardou sozinha das conversas"
+                        "privado" -> "Conversas no privado da NOVA"
                         else -> ""
                     } + quandoCurto(m.atualizado).let { if (it.isEmpty()) "" else " · $it" },
                         color = Fraco, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

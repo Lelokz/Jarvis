@@ -61,6 +61,9 @@ def _caminho(ident: str) -> Path | None:
         return PESSOAS / f"{nome}.md"
     if tipo == "rotina":
         return ROTINAS / f"{nome}.md"
+    if tipo == "privado":   # os resumos do privado do número da NOVA (no HD, 14/11/2026)
+        from jarvis.grupo import privado
+        return privado.BASE / nome / privado.RESUMOS
     return None
 
 
@@ -102,6 +105,10 @@ def listar() -> list[dict]:
     if PESSOAS.is_dir():
         for arq in sorted(PESSOAS.glob("*.md")):
             saida.append(_item(f"pessoa:{arq.stem}", arq, "pessoa", arq.stem.replace("-", " ").title()))
+    from jarvis.grupo import privado
+    if privado.BASE.is_dir():
+        for arq in sorted(privado.BASE.glob(f"*/{privado.RESUMOS}")):
+            saida.append(_item(f"privado:{arq.parent.name}", arq, "privado", f"Resumos {arq.parent.name}"))
     saida += _rotinas_itens()
     return saida
 
