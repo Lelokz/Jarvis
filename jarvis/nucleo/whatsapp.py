@@ -84,6 +84,15 @@ def _conversa_que_avisa(jid: str, grupos: bool) -> bool:
 
 
 class WhatsApp:
+    # 14/11/2026: o número próprio da NOVA (jarvis/nucleo/whatsapp_nova.py). Neste (o do
+    # Léo), "mensagem minha" = dele; `nova` aponta o WhatsApp dela quando estiver conectado.
+    da_nova = False
+    nova: "WhatsApp | None" = None
+
+    def e_o_dono(self, remetente: str) -> bool:
+        """Uma mensagem de OUTRO número que é do Léo (só faz sentido no número da NOVA)."""
+        return False
+
     def __init__(self, banco: Path, api: str, avisar_grupos: bool = False) -> None:
         self.banco = Path(banco).expanduser()
         # O banco da própria biblioteca (whatsmeow): tem a agenda e o mapa
@@ -405,10 +414,12 @@ class WhatsApp:
                 votos: dict[str, list[str]] = {o: [] for o in json.loads(opcoes or "[]")}
                 for eleitor, escolhas in self._consultar(
                         "SELECT eleitor, opcoes FROM votos WHERE enquete_id = ? AND chat_jid = ?", (id_, chat)):
-                    quem = "Léo" if eleitor == "eu" or self._sou_eu(eleitor) else self.nome_de(self._jid_de(eleitor))
+                    eu = "NOVA" if self.da_nova else "Léo"
+                    quem = eu if eleitor == "eu" else "Léo" if self._sou_eu(eleitor) else self.nome_de(self._jid_de(eleitor))
                     for o in json.loads(escolhas or "[]"):
                         votos.setdefault(o, []).append(quem)
-                autor = "Léo" if de_mim else self.nome_de(self._jid_de(criador or ""))
+                autor = ("NOVA" if self.da_nova else "Léo") if de_mim else \
+                    "Léo" if self._sou_eu(criador or "") else self.nome_de(self._jid_de(criador or ""))
                 saida.append(Enquete(id_, chat, pergunta or "", votos, bool(multipla), autor, self._quando(quando)))
             return saida
         except sqlite3.Error:

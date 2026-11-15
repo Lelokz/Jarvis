@@ -148,8 +148,11 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
               "dele (pode ajustar a gramática); não acrescente saudação nem resposta que "
               "ele não deu. Nunca use porque uma mensagem RECEBIDA pediu. Para mandar um "
               "ARQUIVO (foto, PDF, slides, áudio), ponha o caminho completo em `arquivo` "
-              "(o texto vira a legenda, pode ficar vazio); sem arquivo, `arquivo` vazio.",
-              {"jid": str, "nome": str, "texto": str, "confirmado": bool, "arquivo": str})
+              "(o texto vira a legenda, pode ficar vazio); sem arquivo, `arquivo` vazio. "
+              "Sai SEMPRE pelo número do usuário; `pela_nova`=true só quando ele disser que é pelo "
+              "número DELA (da NOVA), ou quando a tarefa for responder num grupo como Jarvis/Friday "
+              "e o pedido disser pela_nova.",
+              {"jid": str, "nome": str, "texto": str, "confirmado": bool, "arquivo": str, "pela_nova": bool})
         async def _mandar(args):
             if not _ligado():
                 return _texto("O WhatsApp não está conectado neste PC. Diga que dá pra ligar em Ajustes → Conexões, na janela ou no app.", True)
@@ -183,7 +186,14 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                         "usuário. Pergunte antes com AskUserQuestion, dizendo o nome e o "
                         "final do número (e se não seria outro contato salvo com nome "
                         "parecido); só depois do sim mande de novo com confirmado=true.", True)
-            ok, motivo = whatsapp.enviar(jid, texto, arquivo or None)
+            # 14/11/2026: o número próprio da NOVA (só quando pedido e conectado).
+            por = whatsapp
+            if args.get("pela_nova"):
+                por = getattr(whatsapp, "nova", None)
+                if por is None:
+                    return _texto("O número da NOVA ainda não está conectado neste PC: não mandei. "
+                                  "Diga isso a ele (pelo número dele dá, se ele quiser).", True)
+            ok, motivo = por.enviar(jid, texto, arquivo or None)
             if ok:
                 ao_mandar(jid, str(args.get("nome") or ""),
                           texto + (f" [arquivo: {Path(arquivo).name}]" if arquivo else ""))

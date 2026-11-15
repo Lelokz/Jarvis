@@ -44,6 +44,11 @@ PREFIXO = "🤖 Jarvis:"
 # A Friday também responde nos grupos (09/11/2026), com o mesmo jeito de
 # trabalhar e o jeito de falar dela, ajustado para muita gente.
 PREFIXOS = {"jarvis": PREFIXO, "friday": "💜 Friday:"}
+# 14/11/2026 (o Léo): no número próprio da NOVA, a flor e o floco de neve (a Friday
+# carinhosa e calma, o Jarvis frio e seco). Só valem com o número dela conectado;
+# no número dele seguem os de antes. Os dois jeitos contam como mensagem deles.
+PREFIXOS_NOVA = {"jarvis": "❄️ Jarvis:", "friday": "🌸 Friday:"}
+TODOS_OS_PREFIXOS = tuple(PREFIXOS.values()) + tuple(PREFIXOS_NOVA.values())
 NOMES = {"jarvis": "Jarvis", "friday": "Friday"}
 PERSONA = Path(__file__).with_name("persona_grupo.md")          # as regras, iguais para os dois
 JEITO = {p: Path(__file__).with_name(f"jeito_{p}.md") for p in PREFIXOS}   # o jeito de falar de cada um
@@ -74,6 +79,7 @@ class Msg(NamedTuple):
     id: str = ""       # o id da mensagem no WhatsApp (para o 👀)
     remetente: str = ""  # como o banco guarda quem mandou (número ou LID; o dono: o número dele)
     midia: str = ""    # "audio", "image"... (o áudio vira texto: jarvis/grupo/audios.py)
+    de: str = ""       # o remetente cru do banco (a reação no número da NOVA precisa dele)
 
 
 def chamou(texto: str) -> list[str]:
@@ -95,7 +101,15 @@ def avisar_sobre(chamadas: list[Msg]) -> bool:
 
 
 def de_bot(texto: str) -> bool:
-    return texto.startswith(tuple(PREFIXOS.values()))
+    return texto.startswith(TODOS_OS_PREFIXOS)
+
+
+def persona_do_prefixo(texto: str) -> str | None:
+    for tabela in (PREFIXOS, PREFIXOS_NOVA):
+        for p, pre in tabela.items():
+            if texto.startswith(pre):
+                return p
+    return None
 
 
 _MEXE_EM_ARQUIVO = {"criar ou editar arquivo", "apagar, mover ou mexer em arquivo", "apagar ou mexer em arquivo"}
@@ -152,10 +166,16 @@ def trava_do_grupo(ferramenta: str, entrada: dict, casa: Path | None = None) -> 
 
 
 class GrupoFamilia(threading.Thread):
+    da_nova = False          # no número próprio da NOVA? (ver __init__)
+    prefixos = PREFIXOS
+
     def __init__(self, whatsapp, binario: str, modelo: str, app_desde=None, transcrever=None,
                  falar=None) -> None:
         super().__init__(name="grupo-familia", daemon=True)
         self.whatsapp = whatsapp
+        # O número dela (whatsapp_nova.py): os emojis novos e o Léo vindo de outro número.
+        self.da_nova = bool(getattr(whatsapp, "da_nova", False))
+        self.prefixos = PREFIXOS_NOVA if self.da_nova else PREFIXOS
         self.binario = binario
         self.modelo = modelo
         # Desde quando o app do celular está conectado (a ponte), ou None.
@@ -174,7 +194,7 @@ class GrupoFamilia(threading.Thread):
         self._audios = audios.Audios(whatsapp, transcrever) if transcrever else None
         # A resposta em áudio: (persona, texto) -> caminho de um .ogg, ou None.
         self._falar = falar
-        self._puxador = historico.Puxador(whatsapp, self._quem, tuple(PREFIXOS.values()), self._audios)
+        self._puxador = historico.Puxador(whatsapp, self._quem, TODOS_OS_PREFIXOS, self._audios)
 
     def pegar(self) -> tuple[str, str] | None:
         try:
@@ -197,9 +217,12 @@ class GrupoFamilia(threading.Thread):
         return ajustes.nome_de_quem_usa() or "dono"
 
     def _quem(self, remetente: str, minha: bool, texto: str = "") -> str:
+        """`minha` = is_from_me do banco: no número do Léo é ele; no da NOVA, é ela."""
         if minha and de_bot(texto):
-            return next(NOMES[p] for p, pre in PREFIXOS.items() if texto.startswith(pre))
+            return NOMES[persona_do_prefixo(texto)]
         if minha:
+            return "NOVA" if self.da_nova else self._dono()
+        if self.da_nova and self.whatsapp.e_o_dono(remetente):
             return self._dono()
         try:
             return self.whatsapp.nome_de(remetente if "@" in remetente else remetente + "@lid")
@@ -223,9 +246,14 @@ class GrupoFamilia(threading.Thread):
                 texto = audios.Audios.como_texto(feitos.get(str(i or "")))
                 bot = next((p for p, n in NOMES.items() if n == dos_bots.get(str(i or ""))), None)
                 if bot:  # o áudio que o Jarvis/Friday mandou conta como mensagem deles
-                    texto = f"{PREFIXOS[bot]} {texto}"
+                    texto = f"{self.prefixos[bot]} {texto}"
+            # "eu" = o Léo (no número dela ele vem de outro número); "nova" = o número dela.
+            if self.da_nova:
+                rem = "nova" if eu else ("eu" if self.whatsapp.e_o_dono(s or "") else (s or ""))
+            else:
+                rem = "eu" if eu else (s or "")
             saida.append(Msg(self._quem(s or "", bool(eu), texto if eu else c or ""), texto,
-                             self.whatsapp._quando(t), str(i or ""), "eu" if eu else (s or ""), midia or ""))
+                             self.whatsapp._quando(t), str(i or ""), rem, midia or "", s or ""))
         return saida
 
     def _midia_recente(self, jid: str, de: str = "", nome: str = ""):
@@ -236,7 +264,7 @@ class GrupoFamilia(threading.Thread):
             "ORDER BY timestamp DESC LIMIT 30", (jid,))
         alvo_de, alvo_nome = normalizar(de), normalizar(nome)
         for id_msg, remetente, eu, arquivo, tamanho, tipo, conteudo in linhas:
-            if eu and de_bot(conteudo or ""):
+            if eu and (self.da_nova or de_bot(conteudo or "")):   # o que ela mesma mandou
                 continue
             quem = self._quem(remetente or "", bool(eu))
             if alvo_de and alvo_de not in normalizar(quem):
@@ -250,7 +278,7 @@ class GrupoFamilia(threading.Thread):
         return None
 
     def _mandar(self, jid: str, texto: str, persona: str = "jarvis") -> None:
-        self.whatsapp.enviar(jid, f"{PREFIXOS[persona]} {texto.strip()}")
+        self.whatsapp.enviar(jid, f"{self.prefixos[persona]} {texto.strip()}")
 
     def _mandar_audio(self, jid: str, persona: str, texto: str) -> bool:
         """Fala o texto na voz da persona e manda como mensagem de voz."""
@@ -293,7 +321,11 @@ class GrupoFamilia(threading.Thread):
         if not m.id or not hasattr(self.whatsapp, "reagir"):
             return
         try:
-            self.whatsapp.reagir(jid, m.id, "" if m.remetente == "eu" else m.remetente, OLHINHOS)
+            if self.da_nova:
+                remetente = "" if m.remetente == "nova" else m.de
+            else:
+                remetente = "" if m.remetente == "eu" else m.remetente
+            self.whatsapp.reagir(jid, m.id, remetente, OLHINHOS)
         except Exception:
             pass
 
@@ -359,7 +391,9 @@ class GrupoFamilia(threading.Thread):
                     f"[Pedido de {a['quem']} no grupo \"{nome}\" do WhatsApp, APROVADO pelo "
                     f"{self._dono()} no celular] {a['pedido']}\n"
                     f"Faça o pedido.{onde} Depois responda no grupo com a ferramenta whatsapp_mandar "
-                    f"(jid {jid}, nome \"{nome}\"), começando o texto com \"{PREFIXOS[persona]}\" e falando "
+                    f"(jid {jid}, nome \"{nome}\"" + (", pela_nova=true: o grupo fala com o número DELA"
+                                                    if self.da_nova else "") +
+                    f"), começando o texto com \"{self.prefixos[persona]}\" e falando "
                     f"do jeito {'da Friday' if persona == 'friday' else 'do Jarvis'}, na primeira pessoa."))
             else:
                 # 14/11/2026: nada de frase pronta. Quem recebeu o pedido conta, do jeito dela.
@@ -408,7 +442,7 @@ class GrupoFamilia(threading.Thread):
                     del abertas[r]
             chamadas, seguidas = [], []
             for m in novas:
-                if de_bot(m.texto):
+                if de_bot(m.texto) or m.remetente == "nova":
                     continue
                 nomes = chamou(m.texto)
                 if nomes and nomes[0] == persona:
@@ -446,7 +480,7 @@ class GrupoFamilia(threading.Thread):
 
         mandadas: list[str] = []
 
-        @tool("responder", f"Manda uma mensagem no grupo (o \"{PREFIXOS[persona]}\" entra sozinho).", {"texto": str})
+        @tool("responder", f"Manda uma mensagem no grupo (o \"{self.prefixos[persona]}\" entra sozinho).", {"texto": str})
         async def responder(args):
             mandadas.append(str(args.get("texto") or ""))
             self._mandar(jid, mandadas[-1], persona)
@@ -528,7 +562,7 @@ class GrupoFamilia(threading.Thread):
                 return _t(f"Não deu: {e}. Veja a lista com pasta_do_grupo.")
             legenda = str(args.get("texto") or "").strip()
             ok, erro = await asyncio.to_thread(self.whatsapp.enviar, jid,
-                                               f"{PREFIXOS[persona]} {legenda}".strip(), str(caminho))
+                                               f"{self.prefixos[persona]} {legenda}".strip(), str(caminho))
             if not ok:
                 return _t(f"A ponte do WhatsApp não mandou ({erro}).")
             mandadas.append(f"[arquivo {caminho.name}] {legenda}")

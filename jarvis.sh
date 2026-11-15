@@ -16,6 +16,11 @@ ligado() { pgrep -f "$PROJETO/assistente.py" > /dev/null; }
 # conversas do Léo. Sobe e desce junto com o Jarvis.
 PONTE_WHATS="$HOME/.local/share/jarvis/whatsapp-mcp/whatsapp-bridge"
 ponte_ligada() { pgrep -f "^./whatsapp-bridge$" > /dev/null; }
+# A ponte do número PRÓPRIO da NOVA (14/11/2026): a mesma ponte, cópia "ponte-nova"
+# (outro nome: o pkill da do Léo não pega esta), no HD, porta 8081, arquivo à parte.
+# Só sobe depois de pareada (o chip dela): antes disso, nada muda.
+PONTE_NOVA="/mnt/cab1286d-6765-4c73-9c77-8d3119b4b644/Arquivo/NOVA - WhatsApp da NOVA (ponte)"
+ponte_nova_ligada() { pgrep -f "^./ponte-nova$" > /dev/null; }
 
 # A voz do JARVIS dublado (servidor_voz.py), na venv da voz, FORA do projeto:
 # o modelo é pessoal (ESCOPO §4). Sem a pasta, o Jarvis fala com a Kokoro.
@@ -46,6 +51,7 @@ if [ "${1:-}" = "--desligar" ]; then
   # socket e grava o resumo, em vez de morrer no meio.
   pkill -TERM -f "$PROJETO/assistente.py"
   pkill -TERM -f "^./whatsapp-bridge$"
+  pkill -TERM -f "^./ponte-nova$"
   pkill -TERM -f "$PROJETO/servidor_voz.py"
   pkill -TERM -f "$PROJETO/servidor_rvc.py"
   pkill -TERM -f "$PROJETO/servidor_friday.py"
@@ -65,6 +71,11 @@ if [ -x "$PONTE_WHATS/whatsapp-bridge" ] && [ -f "$PONTE_WHATS/store/whatsapp.db
   # umask 077: o que a ponte criar (banco, log) só o dono lê.
   ( cd "$PONTE_WHATS" && umask 077 && nohup ./whatsapp-bridge \
       >> "$HOME/.local/share/jarvis/whatsapp-bridge.log" 2>&1 & )
+fi
+
+if [ -x "$PONTE_NOVA/ponte-nova" ] && [ -f "$PONTE_NOVA/store/whatsapp.db" ] && ! ponte_nova_ligada; then
+  ( cd "$PONTE_NOVA" && umask 077 && NOVA_PORTA=8081 NOVA_ARQUIVO="$PONTE_NOVA/store/arquivo.db" \
+      nohup ./ponte-nova >> "$PONTE_NOVA/ponte-nova.log" 2>&1 & )
 fi
 
 if [ "$MOTOR" = "rvc" ] && [ -n "${VOZ_JARVIS:-}" ] && [ -f "$VOZ_JARVIS/rvc/jarvis-dublado.pth" ] && [ -x "$APPLIO_PY" ] \

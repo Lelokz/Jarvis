@@ -2278,6 +2278,17 @@ def _montar(cfg: config.Config):
 
     w = cfg.whatsapp
     whatsapp = WhatsApp(w.banco, w.api, w.avisar_grupos) if w.ativo else None
+    if whatsapp is not None:
+        # 14/11/2026: o número próprio da NOVA. Só depois de pareado (o chip dela) e com a
+        # ponte dela logada; antes disso, tudo segue no número do Léo (regra dele).
+        from jarvis.nucleo import whatsapp_nova
+        if (whatsapp_nova.PASTA / "store" / "whatsapp.db").is_file():
+            for _ in range(20):   # a ponte dela sobe junto (jarvis.sh) e leva uns segundos
+                if whatsapp_nova.logada():
+                    whatsapp.nova = whatsapp_nova.WhatsAppDaNova(whatsapp)
+                    break
+                time.sleep(1)
+            _partida("WhatsApp NOVA", "conectado" if whatsapp.nova else "não respondeu: grupos no do Léo")
     agente = Agente(cfg.agente, cfg.persona.nome, whatsapp=whatsapp, persona_cfg=cfg.persona)
     agente.cor_friday = cfg.friday.cor if cfg.friday is not None else None
 
@@ -2579,7 +2590,8 @@ def conversar(cfg: config.Config) -> int:
                 from jarvis.grupo.familia import GrupoFamilia
                 from jarvis.grupo import voz_no_whats
                 # O pedido ao dono vai para o WhatsApp dele se o app não estiver conectado.
-                grupo = GrupoFamilia(agente.whatsapp, agente.binario, cfg.agente.modelo_rapido or "sonnet",
+                # Com o número da NOVA conectado, os grupos falam por ele (o do Léo nunca responde em grupo).
+                grupo = GrupoFamilia(agente.whatsapp.nova or agente.whatsapp, agente.binario, cfg.agente.modelo_rapido or "sonnet",
                                      app_desde=ponte.app_desde if ponte is not None else None,
                                      transcrever=transcritor.transcrever_mensagem,
                                      # A resposta em áudio: a mesma voz do PC, de cada um.
