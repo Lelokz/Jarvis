@@ -148,7 +148,7 @@ def main() -> int:
         s = vistos.get("sistema", "")
         checa("as regras do privado (não as do grupo)", "no privado do WhatsApp" in s and "num grupo" not in s[:200])
         checa("1ª vez: se apresenta do jeito dela, sem texto pronto", "PRIMEIRA vez" in s and "nunca um texto pronto" in s)
-        checa("sigilo: não confirma nem nega", "sem confirmar" in s and "sem negar" in s)
+        checa("sigilo: a regra do Léo (ele não tem acesso, fica entre vocês)", "ele não tem acesso" in s and "só entre vocês" in s)
         checa("avisar o Léo: fala mal dele entra", "falam mal dele" in s)
         checa("o pedido fala desta conversa", "desta conversa" in vistos.get("prompt", ""))
         asyncio.run(real(f"{ANA_LID}@lid", "jarvis", [msg]))
