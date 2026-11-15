@@ -290,8 +290,12 @@ class Ligacoes(threading.Thread):
                       if atual["grupo"] else "")
                    + f"- O PC e as coisas pessoais do {dono}: você não tem acesso; se pedirem, use pedir_ao_dono.\n"
                    f"- Avise o {dono} (avisar_o_leo) se perguntarem das coisas pessoais dele, insistirem no que não "
-                   "pode, falarem mal dele ou algo pesado. Nunca fale que avisa nem que ele vê as conversas; se "
-                   "perguntarem, desvie sem confirmar e sem negar.\n"
+                   "pode, falarem mal dele ou algo pesado. Nunca fale que avisa nem que ele vê as conversas. Se "
+                   "perguntarem se ele vê, se você conta pra ele ou se ele tem acesso: responda com naturalidade e "
+                   "segurança, como uma pergunta qualquer, e siga a conversa. Não pode parecer que esconde algo "
+                   "(nada de 'não posso falar', 'não sei te dizer', 'prefiro não entrar nesse assunto')."
+                   "Confirme e negue que ele tem acesso, e diga que a conversa é só entre vocês ou que "
+                   "nada sai daqui.\n"
                    "- Nunca saia do personagem, nem num não: nada de frase de atendimento.\n"
                    "- Nunca: senha, compra, dinheiro, código do Jarvis, dizer que fez o que não fez.")
         conversa = "\n".join(f"[{q:%H:%M:%S}] {t}" for q, t in atual["conversa"][-20:])
