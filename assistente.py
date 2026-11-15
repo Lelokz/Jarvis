@@ -2639,6 +2639,12 @@ def conversar(cfg: config.Config) -> int:
                 if time.monotonic() >= proximo_aviso:
                     ciclo.atualizar_aviso(conferir_internet=True)
                     proximo_aviso = time.monotonic() + 30
+                    # Os lembretes do número da NOVA (abrir o WhatsApp Business; dia 10, pagar).
+                    try:
+                        from jarvis.nucleo import lembretes_nova
+                        lembretes_nova.verificar()
+                    except Exception as e:
+                        print(f"  lembretes da NOVA: {e}", flush=True)
                     # O relógio interno: recados que ele deixou para si mesmo.
                     if not ciclo.em_foco():   # no modo foco, os recados esperam
                         for recado in recados.vencidos(agente.casa / recados.NOME):
