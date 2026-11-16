@@ -124,7 +124,11 @@ def main() -> int:
     class W:
         def nome_de(self, jid):
             return {G: "IFA / 2º ano", "333@g.us": "Família"}.get(jid, "")
-    pasta_t, pedido_t, _quem_e = F._ferramentas_da_pasta(W())
+    pasta_t, pedido_t = F._ferramentas_da_pasta(W())
+    checa("sem o chip da NOVA: não tem o quem-é do privado", len(F._ferramentas_da_pasta(W())) == 2)
+    W.nova = object()
+    checa("com o chip da NOVA: o quem-é aparece", len(F._ferramentas_da_pasta(W())) == 3)
+    del W.nova
 
     def chama(t, **a):
         r = asyncio.run(t.handler(a))

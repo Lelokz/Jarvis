@@ -563,7 +563,12 @@ class Agente:
         friday = PERSONA.with_name("personalidade_friday.md").read_text().strip()
         # As personas do Léo (09/11/2026) vêm logo depois da Friday e valem por cima.
         friday += "\n\n" + personas.para_instrucoes()
-        return PERSONA.read_text().replace("{personalidade_friday}", friday).replace("{nome}", self.nome) \
+        texto = PERSONA.read_text()
+        # 16/11/2026: o número da NOVA só existe pra ela depois do chip pareado (regra do Léo).
+        # Sem isso, ela achava que tinha "a ponte dela" e oferecia mandar "pela tua".
+        if getattr(self.whatsapp, "nova", None) is None:
+            texto = re.sub(r"## O número da NOVA.*?(?=\n## )", "", texto, flags=re.S)
+        return texto.replace("{personalidade_friday}", friday).replace("{nome}", self.nome) \
             .replace("{usuario}", _dono()).replace("{recados}", recados.COMO_USAR) \
             .replace("{memorias}", str(memorias.PASTA))
 
