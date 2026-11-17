@@ -284,8 +284,20 @@ class GrupoFamilia(threading.Thread):
             return str(id_msg), remetente or "", quem, arquivo, int(tamanho or 0), tipo
         return None
 
-    def _mandar(self, jid: str, texto: str, persona: str = "jarvis") -> None:
-        self.whatsapp.enviar(jid, f"{self.prefixos[persona]} {texto.strip()}")
+    def _mandar(self, jid: str, texto: str, persona: str = "jarvis") -> bool:
+        """16/11/2026: confere se saiu. A ponte ficou sem a porta de envio e a Friday
+        dizia "mandado" sem nada chegar (a vó ficou sem resposta)."""
+        try:
+            ok, motivo = self.whatsapp.enviar(jid, f"{self.prefixos[persona]} {texto.strip()}")
+        except Exception as e:
+            ok, motivo = False, e.__class__.__name__
+        if not ok:
+            agora = time.time()
+            if agora - getattr(self, "_avisou_falha", 0) > 600:   # um aviso a cada 10 min, no máximo
+                self._avisou_falha = agora
+                self._notificar("O WhatsApp não está enviando: uma resposta de " + NOMES[persona] +
+                                f" não saiu ({motivo or 'a ponte recusou'}).", "WhatsApp sem enviar")
+        return ok
 
     def _mandar_audio(self, jid: str, persona: str, texto: str) -> bool:
         """Fala o texto na voz da persona e manda como mensagem de voz."""
@@ -441,7 +453,13 @@ class GrupoFamilia(threading.Thread):
         # dentro da memória do grupo.
         venceram = recados.vencidos(memorias.pasta_do_grupo(jid) / MEMORIA)
         if venceram:
-            asyncio.run(self._atender(jid, "jarvis", [], recados_da_hora=venceram))
+            # Quem anotou é quem lembra (16/11/2026); recado antigo, sem nome, fica com o Jarvis.
+            por_quem: dict[str, list[str]] = {}
+            for r in venceram:
+                quem, texto = recados.de_quem(r)
+                por_quem.setdefault(quem.lower(), []).append(texto)
+            for persona_r, lista in por_quem.items():
+                asyncio.run(self._atender(jid, persona_r, [], recados_da_hora=lista))
         novas = [m for m in self._mensagens(jid, 20) if m.quando > self._visto[jid]]
         if not novas:
             return
@@ -588,7 +606,22 @@ class GrupoFamilia(threading.Thread):
 
     # -- o Claude, trancado --------------------------------------------------------
 
-    async def _atender(self, jid: str, persona: str, chamadas: list[Msg], seguidas: list[Msg] | None = None,
+    async def _atender(self, jid: str, persona: str, *args, **kwargs) -> None:
+        """Responde e, no fim, marca com o nome dela/dele os recados que anotou agora
+        (16/11/2026: a Friday anotava e na hora quem lembrava era o Jarvis)."""
+        try:
+            arq = (pv.pasta(pv.telefone(self.whatsapp, jid) or jid) if pv.e_privado(jid)
+                   else memorias.pasta_do_grupo(jid)) / MEMORIA
+        except Exception:
+            arq = None
+        antes = recados.linhas(arq) if arq else set()
+        try:
+            await self._atender_e_responder(jid, persona, *args, **kwargs)
+        finally:
+            if arq:
+                recados.marcar_quem(arq, antes, NOMES[persona])
+
+    async def _atender_e_responder(self, jid: str, persona: str, chamadas: list[Msg], seguidas: list[Msg] | None = None,
                        recados_da_hora: list[str] | None = None, acontecido: str = "") -> None:
         seguidas = seguidas or []
         nome = NOMES[persona]
@@ -604,10 +637,13 @@ class GrupoFamilia(threading.Thread):
 
         @tool("responder", f"Manda uma mensagem {lugar} (o \"{self.prefixos[persona]}\" entra sozinho).", {"texto": str})
         async def responder(args):
-            mandadas.append(str(args.get("texto") or ""))
-            self._mandar(jid, mandadas[-1], persona)
+            texto = str(args.get("texto") or "")
+            if not self._mandar(jid, texto, persona):
+                return _t("NÃO saiu: o WhatsApp deste PC não conseguiu enviar (o dono já foi avisado). "
+                          "Não diga a ninguém que mandou.")
+            mandadas.append(texto)
             self._abrir(jid, persona, chamadas + seguidas)
-            return _t("Mandado no grupo.")
+            return _t(f"Mandado {lugar}.")
 
         @tool("responder_em_audio", "Responde com um ÁUDIO na sua voz (para quem mandou áudio). "
               "`falado`: o que você diz, como fala (sem link, lista ou emoji). `escrito`: opcional, "
@@ -617,13 +653,17 @@ class GrupoFamilia(threading.Thread):
             falado = str(args.get("falado") or "").strip()
             escrito = str(args.get("escrito") or "").strip()
             foi = await asyncio.to_thread(self._mandar_audio, jid, persona, falado) if falado else False
+            saiu = foi
             if not foi and falado:  # sem voz (caiu, ponte fora): vai escrito mesmo
-                self._mandar(jid, falado, persona)
+                saiu = self._mandar(jid, falado, persona)
             if escrito:
-                self._mandar(jid, escrito, persona)
+                saiu = self._mandar(jid, escrito, persona) and saiu
+            if not saiu:
+                return _t("NÃO saiu: o WhatsApp deste PC não conseguiu enviar (o dono já foi avisado). "
+                          "Não diga a ninguém que mandou.")
             mandadas.append(falado + ("\n" + escrito if escrito else ""))
             self._abrir(jid, persona, chamadas + seguidas)
-            return _t("Áudio mandado no grupo." if foi else "A voz falhou: foi por escrito.")
+            return _t(f"Áudio mandado {lugar}." if foi else "A voz falhou: foi por escrito.")
 
         @tool("nao_era_comigo", f"A mensagem só falava SOBRE {'o' if persona == 'jarvis' else 'a'} {nome}: "
               "avisa o dono, sem responder no grupo.", {"quem": str, "resumo": str})

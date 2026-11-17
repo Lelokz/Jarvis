@@ -189,3 +189,52 @@ def apagar(arquivo: Path, ident: str) -> bool:
             return False
         arquivo.write_text("\n".join(ficam) + ("\n" if ficam else ""), encoding="utf-8")
         return True
+
+
+# Quem anotou (16/11/2026): no grupo, a Friday anotava "lembrar a vó" e na hora quem
+# mandava era o Jarvis. O código marca, logo depois da resposta, cada recado novo com
+# o nome de quem estava respondendo: `- 2026-11-20 08:00 | (Friday) lembrar a vó`.
+_QUEM = re.compile(r"^\((Jarvis|Friday)\)\s*")
+
+
+def linhas(arquivo: Path) -> set[str]:
+    """As linhas de recado do arquivo agora (pra ver depois quais são novas)."""
+    try:
+        texto = arquivo.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return set()
+    return {l for l in texto.splitlines() if _LINHA.match(l) or _repete(l)}
+
+
+def marcar_quem(arquivo: Path, antes: set[str], nome: str) -> None:
+    """Põe "(nome)" nos recados que apareceram desde `antes` e ainda não têm dono."""
+    novas = linhas(arquivo) - antes
+    if not novas:
+        return
+    with _trava:
+        try:
+            texto = arquivo.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            return
+        saida = []
+        for l in texto:
+            if l in novas:
+                antes_da_barra, sep, depois = l.partition("|")
+                if not sep:   # o separador pode ser "—" ou "-": acha o texto pelo próprio padrão
+                    m = _LINHA.match(l) or _REPETE.match(l)
+                    corpo = m[4] if _LINHA.match(l) else m["texto"]
+                    i = l.rfind(corpo)
+                    antes_da_barra, sep, depois = l[:i], "", l[i:]
+                if not _QUEM.match(depois.strip()):
+                    l = f"{antes_da_barra}{sep}{' ' if sep else ''}({nome}) {depois.strip()}"
+            saida.append(l)
+        arquivo.write_text("\n".join(saida) + "\n", encoding="utf-8")
+
+
+def de_quem(recado: str, padrao: str = "Jarvis") -> tuple[str, str]:
+    """"20/11 08:00 — (Friday) lembrar a vó" → ("Friday", "20/11 08:00 — lembrar a vó")."""
+    quando, sep, texto = recado.partition(" — ")
+    m = _QUEM.match(texto)
+    if not m:
+        return padrao, recado
+    return m[1], f"{quando}{sep}{texto[m.end():]}"
