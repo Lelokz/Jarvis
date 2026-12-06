@@ -393,6 +393,30 @@ class WhatsApp:
         self.ultimo_id = str(dados.get("id") or "")  # o id da mensagem enviada (ponte de 09/11/2026)
         return ok, str(dados.get("message") or "")
 
+    def enviar_figurinha(self, jid: str, arquivo: str) -> tuple[bool, str]:
+        """Um .webp como figurinha (06/12/2026, figurinha.go na ponte)."""
+        self.ultimo_id = ""
+        if _e_teste(jid):
+            _teste.append((dt.datetime.now(), "(figurinha)", True))
+            return True, ""
+        try:
+            r = requests.post(self.api.rsplit("/", 1)[0] + "/figurinha", timeout=60,
+                              json={"recipient": jid, "arquivo": arquivo})
+            dados = r.json() if r.content else {}
+        except (requests.RequestException, ValueError) as e:
+            return False, f"a ponte do WhatsApp não respondeu ({e.__class__.__name__})"
+        self.ultimo_id = str(dados.get("id") or "")
+        return bool(dados.get("success")), str(dados.get("message") or "")
+
+    def digitando(self, jid: str) -> None:
+        """O "digitando..." na conversa. Não é garantido que apareça, e falhar não importa."""
+        if _e_teste(jid):
+            return
+        try:
+            requests.post(self.api.rsplit("/", 1)[0] + "/digitando", json={"chat": jid}, timeout=3)
+        except requests.RequestException:
+            pass
+
     # -- enquetes e contatos (13/11/2026) ---------------------------------------
     #
     # A ponte guarda a enquete (pergunta, opções) na tabela `enquetes` e o último

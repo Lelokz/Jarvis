@@ -73,6 +73,7 @@ class WhatsAppFalso:
 
 def main() -> int:
     pasta = Path(tempfile.mkdtemp(prefix="jarvis-grupos-"))
+    familia.memorias.GRUPOS = pasta / "grupos"
     ajustes.ARQUIVO = pasta / "ajustes.json"
     aprovacoes.ARQUIVO = pasta / "aprovacoes.json"
 

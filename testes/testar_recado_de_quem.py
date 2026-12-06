@@ -22,6 +22,7 @@ def checa(nome, cond):
 
 
 tmp = Path(tempfile.mkdtemp(prefix="recado-quem-"))
+familia.memorias.GRUPOS = tmp / "grupos"
 arq = tmp / "memoria.md"
 
 print("-- marca quem anotou --")

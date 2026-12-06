@@ -68,6 +68,7 @@ def banco_mensagens(caminho: Path) -> sqlite3.Connection:
 
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="numero-nova-", dir=os.environ.get("TMPDIR")))
+    familia.memorias.GRUPOS = tmp / "grupos"
     ajustes.ARQUIVO = tmp / "ajustes.json"
     ajustes.ARQUIVO.write_text(json.dumps({"grupos": [G], "grupo_ligado": True}))
     aprovacoes.ARQUIVO = tmp / "aprovacoes.json"

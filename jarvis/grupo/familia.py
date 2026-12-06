@@ -7,7 +7,7 @@ parte da mensagem; ele lê pelo contexto se é com ele. Depois que ele
 responde, a conversa fica aberta por uns minutos: a resposta de quem falou
 com ele chega mesmo sem "Jarvis" (o Chris respondeu ao "em que posso
 ajudar?" e ficou no vácuo, 23/10/2026). A resposta sai pelo
-WhatsApp do dono, com "🤖 Jarvis:" na frente.
+WhatsApp do dono, com o nome na frente só quando precisa (enviadas.py).
 
 **O Claude completo, com as coisas do dono fechadas (25/10/2026).** Antes
 era trancado com meia dúzia de ferramentas fechadas (lista de compras etc.)
@@ -38,18 +38,17 @@ from jarvis import ajustes
 from jarvis.agente import travas
 from jarvis.nucleo import aprovacoes, recados
 from jarvis.nucleo.atalhos import normalizar
-from jarvis.grupo import audios, historico, pasta
+from jarvis.grupo import audios, enviadas, figurinhas, historico, pasta, quebra
 from jarvis.grupo import privado as pv
 
-PREFIXO = "🤖 Jarvis:"
 # A Friday também responde nos grupos (09/11/2026), com o mesmo jeito de
 # trabalhar e o jeito de falar dela, ajustado para muita gente.
-PREFIXOS = {"jarvis": PREFIXO, "friday": "💜 Friday:"}
-# 14/11/2026 (o Léo): no número próprio da NOVA, a flor e o floco de neve (a Friday
-# carinhosa e calma, o Jarvis frio e seco). Só valem com o número dela conectado;
-# no número dele seguem os de antes. Os dois jeitos contam como mensagem deles.
-PREFIXOS_NOVA = {"jarvis": "❄️ Jarvis:", "friday": "🌸 Friday:"}
-TODOS_OS_PREFIXOS = tuple(PREFIXOS.values()) + tuple(PREFIXOS_NOVA.values())
+# A flor e o floco de neve são do número da NOVA (14/11/2026), mas o Léo quis os
+# dois já no número dele, antes do chip (06/12/2026). O nome só vai na frente
+# quando precisa (enviadas.precisa_do_nome), não em toda mensagem.
+PREFIXOS = {"jarvis": "❄️ Jarvis:", "friday": "🌸 Friday:"}
+PREFIXOS_ANTIGOS = {"jarvis": "🤖 Jarvis:", "friday": "💜 Friday:"}   # o que já foi mandado assim
+TODOS_OS_PREFIXOS = tuple(PREFIXOS.values()) + tuple(PREFIXOS_ANTIGOS.values())
 NOMES = {"jarvis": "Jarvis", "friday": "Friday"}
 PERSONA = Path(__file__).with_name("persona_grupo.md")          # as regras, iguais para os dois
 PERSONA_PRIVADO = Path(__file__).with_name("persona_privado.md")   # o privado do número dela (14/11)
@@ -107,7 +106,7 @@ def de_bot(texto: str) -> bool:
 
 
 def persona_do_prefixo(texto: str) -> str | None:
-    for tabela in (PREFIXOS, PREFIXOS_NOVA):
+    for tabela in (PREFIXOS, PREFIXOS_ANTIGOS):
         for p, pre in tabela.items():
             if texto.startswith(pre):
                 return p
@@ -175,9 +174,8 @@ class GrupoFamilia(threading.Thread):
                  falar=None) -> None:
         super().__init__(name="grupo-familia", daemon=True)
         self.whatsapp = whatsapp
-        # O número dela (whatsapp_nova.py): os emojis novos e o Léo vindo de outro número.
+        # O número dela (whatsapp_nova.py): o Léo vem de outro número.
         self.da_nova = bool(getattr(whatsapp, "da_nova", False))
-        self.prefixos = PREFIXOS_NOVA if self.da_nova else PREFIXOS
         self.binario = binario
         self.modelo = modelo
         # Desde quando o app do celular está conectado (a ponte), ou None.
@@ -243,6 +241,7 @@ class GrupoFamilia(threading.Thread):
             "ORDER BY timestamp DESC LIMIT ?", (jid, quantas))
         feitos = self._audios.todas(jid) if self._audios else {}
         dos_bots = self._audios.do_bot(jid) if self._audios else {}
+        mandadas = enviadas.todas(jid)
         saida = []
         for s, eu, c, t, i, midia, arquivo in reversed(linhas):
             texto = c or "(mídia)"
@@ -254,6 +253,10 @@ class GrupoFamilia(threading.Thread):
                 bot = next((p for p, n in NOMES.items() if n == dos_bots.get(str(i or ""))), None)
                 if bot:  # o áudio que o Jarvis/Friday mandou conta como mensagem deles
                     texto = f"{self.prefixos[bot]} {texto}"
+            elif eu and not de_bot(c or ""):   # deles, sem o nome na frente (06/12)
+                bot = enviadas.de_quem(mandadas, str(i or ""), c or "", self.whatsapp._quando(t).timestamp())
+                if bot:
+                    texto = f"{self.prefixos[bot]} {texto}"
             # "eu" = o Léo (no número dela ele vem de outro número); "nova" = o número dela.
             if self.da_nova:
                 rem = "nova" if eu else ("eu" if self.whatsapp.e_o_dono(s or "") else (s or ""))
@@ -263,6 +266,28 @@ class GrupoFamilia(threading.Thread):
                              self.whatsapp._quando(t), str(i or ""), rem, midia or "", s or ""))
         return saida
 
+    def _conversa(self, jid: str, quantas: int = 20) -> str:
+        """A conversa para ela ler, com o que os dois mandaram (a ponte não guarda o
+        que sai por ela: antes eles não viam as próprias respostas)."""
+        msgs = self._mensagens(jid, 15)
+        def sem_nome(texto: str) -> str:
+            for pre in TODOS_OS_PREFIXOS:
+                texto = texto.removeprefix(pre).strip()
+            return texto
+
+        linhas = [(m.quando, f"{m.quem}: {sem_nome(m.texto) if m.quem in NOMES.values() else m.texto}") for m in msgs]
+        # Com a janela cheia, nada deles de antes dela.
+        ids, desde = {m.id for m in msgs}, msgs[0].quando if len(msgs) >= 15 else dt.datetime.min
+        ja = {sem_nome(m.texto) for m in msgs if de_bot(m.texto)}   # a que ficou sem id
+        for e in enviadas.ditas(jid):
+            quando = dt.datetime.fromtimestamp(float(e.get("quando") or 0))
+            texto, nome = sem_nome(str(e.get("texto") or "")), NOMES.get(e.get("persona"), "Jarvis")
+            if quando < desde or (e["id"] in ids if e.get("id") else texto in ja):
+                continue
+            linhas.append((quando, f"{nome}: " + (f"(arquivo) {texto}" if e.get("tipo") == "arquivo" else texto)))
+        linhas.sort(key=lambda x: x[0])
+        return "\n".join(f"[{q:%H:%M}] {x}" for q, x in linhas[-quantas:])
+
     def _midia_recente(self, jid: str, de: str = "", nome: str = ""):
         """A mensagem mais recente do grupo com arquivo/foto/vídeo (o "guarda isso")."""
         linhas = self.whatsapp._consultar(
@@ -270,8 +295,9 @@ class GrupoFamilia(threading.Thread):
             "WHERE chat_jid = ? AND media_type IN ('document', 'image', 'video') "
             "ORDER BY timestamp DESC LIMIT 30", (jid,))
         alvo_de, alvo_nome = normalizar(de), normalizar(nome)
+        dela = {e["id"] for e in enviadas.todas(jid) if e.get("id")}
         for id_msg, remetente, eu, arquivo, tamanho, tipo, conteudo in linhas:
-            if eu and (self.da_nova or de_bot(conteudo or "")):   # o que ela mesma mandou
+            if eu and (self.da_nova or de_bot(conteudo or "") or str(id_msg) in dela):   # o que ela mesma mandou
                 continue
             quem = self._quem(remetente or "", bool(eu))
             if alvo_de and alvo_de not in normalizar(quem):
@@ -284,13 +310,42 @@ class GrupoFamilia(threading.Thread):
             return str(id_msg), remetente or "", quem, arquivo, int(tamanho or 0), tipo
         return None
 
-    def _mandar(self, jid: str, texto: str, persona: str = "jarvis") -> bool:
-        """16/11/2026: confere se saiu. A ponte ficou sem a porta de envio e a Friday
-        dizia "mandado" sem nada chegar (a vó ficou sem resposta)."""
+    def _com_nome(self, jid: str, persona: str, texto: str, com_nome: bool = False) -> str:
+        """O "🌸 Friday:" na frente, só quando precisa (06/12/2026, o Léo: "a pessoa já sabe")."""
+        if com_nome or enviadas.precisa_do_nome(jid, persona):
+            return f"{self.prefixos[persona]} {texto.strip()}".strip()
+        return texto.strip()
+
+    def _enviar(self, jid: str, persona: str, texto: str, arquivo: str | None = None) -> tuple[bool, str]:
+        """Manda e guarda o id: é por ele que a mensagem é deles, e não do Léo."""
+        chave = enviadas.anotar(jid, persona, texto, "arquivo" if arquivo else "texto")
         try:
-            ok, motivo = self.whatsapp.enviar(jid, f"{self.prefixos[persona]} {texto.strip()}")
+            ok, motivo = self.whatsapp.enviar(jid, texto, arquivo) if arquivo else self.whatsapp.enviar(jid, texto)
         except Exception as e:
             ok, motivo = False, e.__class__.__name__
+        if ok:
+            enviadas.confirmar(jid, chave, str(getattr(self.whatsapp, "ultimo_id", "") or ""))
+        else:
+            enviadas.falhou(jid, chave)
+        return ok, motivo
+
+    async def _mandar_partes(self, jid: str, partes: list[str], persona: str, com_nome: bool = False) -> list[str]:
+        """Uma embaixo da outra, com o tempo de digitar entre elas. Devolve as que saíram."""
+        foram: list[str] = []
+        for i, parte in enumerate(partes):
+            if i:
+                if hasattr(self.whatsapp, "digitando"):
+                    await asyncio.to_thread(self.whatsapp.digitando, jid)
+                await asyncio.sleep(quebra.espera(parte))
+            if not await asyncio.to_thread(self._mandar, jid, parte, persona, com_nome and not i):
+                break
+            foram.append(parte)
+        return foram
+
+    def _mandar(self, jid: str, texto: str, persona: str = "jarvis", com_nome: bool = False) -> bool:
+        """16/11/2026: confere se saiu. A ponte ficou sem a porta de envio e a Friday
+        dizia "mandado" sem nada chegar (a vó ficou sem resposta)."""
+        ok, motivo = self._enviar(jid, persona, self._com_nome(jid, persona, texto, com_nome))
         if not ok:
             agora = time.time()
             if agora - getattr(self, "_avisou_falha", 0) > 600:   # um aviso a cada 10 min, no máximo
@@ -316,7 +371,23 @@ class GrupoFamilia(threading.Thread):
         id_msg = getattr(self.whatsapp, "ultimo_id", "")
         if ok and id_msg and self._audios:
             self._audios.marcar_do_bot(jid, id_msg, NOMES[persona], texto)
+        if ok:
+            enviadas.confirmar(jid, enviadas.anotar(jid, persona, f"(áudio) {texto}", "audio"), id_msg)
         return ok
+
+    def _mandar_figurinha(self, jid: str, persona: str, codigo: str) -> str:
+        """Devolve o que aconteceu, para ela."""
+        achada = figurinhas.achar(codigo)
+        if not achada:
+            return "Não conheço essa figurinha: use um código da lista de procurar_figurinha."
+        arquivo, f = achada
+        chave = enviadas.anotar(jid, persona, f"(figurinha: {f['mostra']}) {arquivo.stem[:10]}", "figurinha")
+        ok, motivo = self.whatsapp.enviar_figurinha(jid, str(arquivo))
+        if not ok:
+            enviadas.falhou(jid, chave)
+            return f"A figurinha NÃO saiu ({motivo}). Siga sem ela, sem comentar."
+        enviadas.confirmar(jid, chave, str(getattr(self.whatsapp, "ultimo_id", "") or ""))
+        return "Figurinha mandada."
 
     def _abrir(self, jid: str, persona: str, msgs: list[Msg]) -> None:
         """A conversa fica aberta só com quem falou com ele agora; se essa
@@ -365,6 +436,10 @@ class GrupoFamilia(threading.Thread):
 
     def run(self) -> None:
         threading.Thread(target=self._laco_historico, name="grupo-historico", daemon=True).start()
+        # As favoritas são do Léo: sempre pela ponte do número dele.
+        dono = self.whatsapp.dono if self.da_nova else self.whatsapp
+        threading.Thread(target=figurinhas.laco, args=(dono.api, self.binario, self.modelo),
+                         name="grupo-figurinhas", daemon=True).start()
         while True:
             time.sleep(3)
             try:
@@ -635,15 +710,55 @@ class GrupoFamilia(threading.Thread):
 
         mandadas: list[str] = []
 
-        @tool("responder", f"Manda uma mensagem {lugar} (o \"{self.prefixos[persona]}\" entra sozinho).", {"texto": str})
+        nao_saiu = ("NÃO saiu: o WhatsApp deste PC não conseguiu enviar (o dono já foi avisado). "
+                    "Não diga a ninguém que mandou.")
+        # O lembrete chega do nada: o nome vai na frente da primeira mensagem.
+        lembrete = bool(recados_da_hora)
+
+        @tool("responder", f"Manda a sua resposta {lugar}. `mensagens`: cada item é uma mensagem do WhatsApp, e "
+              "elas saem uma embaixo da outra, com um tempinho entre elas. Quase sempre é uma só; resposta grande, "
+              "de 2 a 4, cada uma com uma ideia. Lista, receita ou passo a passo vai inteiro num item só. "
+              "O seu nome entra sozinho quando precisa.",
+              {"type": "object", "properties": {"mensagens": {"type": "array", "items": {"type": "string"}}},
+               "required": ["mensagens"]})
         async def responder(args):
-            texto = str(args.get("texto") or "")
-            if not self._mandar(jid, texto, persona):
-                return _t("NÃO saiu: o WhatsApp deste PC não conseguiu enviar (o dono já foi avisado). "
-                          "Não diga a ninguém que mandou.")
-            mandadas.append(texto)
+            partes = args.get("mensagens") or args.get("texto") or []
+            if isinstance(partes, str) and partes.lstrip().startswith("["):
+                try:
+                    partes = json.loads(partes)
+                except ValueError:
+                    pass
+            partes = quebra.mensagens(partes)
+            if not partes:
+                return _t("Nada foi mandado: `mensagens` veio vazio.")
+            foram = await self._mandar_partes(jid, partes, persona, lembrete and not mandadas)
+            if not foram:
+                return _t(nao_saiu)
+            mandadas.extend(foram)
             self._abrir(jid, persona, chamadas + seguidas)
+            if len(foram) < len(partes):
+                return _t(f"Só {len(foram)} de {len(partes)} mensagens saíram; daí o WhatsApp parou de enviar "
+                          "(o dono já foi avisado).")
             return _t(f"Mandado {lugar}.")
+
+        @tool("procurar_figurinha", "Procura uma figurinha de WhatsApp que combine com o momento. `busca`: a "
+              "emoção, a situação e o que poderia aparecer nela, em várias palavras soltas (assim acha mais). "
+              "Devolve uma lista com código, o que aparece, a emoção e quando combina.", {"busca": str})
+        async def procurar_figurinha(args):
+            usadas = {str(e.get("texto") or "")[-10:] for e in enviadas.ditas(jid) if e.get("tipo") == "figurinha"}
+            recentes = {n for n in figurinhas.catalogo() if n[:10] in usadas}
+            achadas = figurinhas.procurar(str(args.get("busca") or ""), recentes)
+            if not achadas:
+                return _t("Nenhuma combina. Tente outras palavras uma vez, ou siga sem figurinha.")
+            return _t("\n".join(figurinhas.linha(n, f) for n, f in achadas))
+
+        @tool("mandar_figurinha", f"Manda {lugar} a figurinha com este código (da lista de procurar_figurinha). Só "
+              "se ela combina de verdade; senão, não mande nenhuma.", {"codigo": str})
+        async def mandar_figurinha(args):
+            r = await asyncio.to_thread(self._mandar_figurinha, jid, persona, str(args.get("codigo") or ""))
+            if r == "Figurinha mandada.":
+                self._abrir(jid, persona, chamadas + seguidas)
+            return _t(r)
 
         @tool("responder_em_audio", "Responde com um ÁUDIO na sua voz (para quem mandou áudio). "
               "`falado`: o que você diz, como fala (sem link, lista ou emoji). `escrito`: opcional, "
@@ -655,12 +770,13 @@ class GrupoFamilia(threading.Thread):
             foi = await asyncio.to_thread(self._mandar_audio, jid, persona, falado) if falado else False
             saiu = foi
             if not foi and falado:  # sem voz (caiu, ponte fora): vai escrito mesmo
-                saiu = self._mandar(jid, falado, persona)
+                partes = quebra.mensagens(falado)
+                saiu = len(await self._mandar_partes(jid, partes, persona, lembrete and not mandadas)) == len(partes)
             if escrito:
-                saiu = self._mandar(jid, escrito, persona) and saiu
+                partes = quebra.mensagens(escrito)
+                saiu = len(await self._mandar_partes(jid, partes, persona)) == len(partes) and saiu
             if not saiu:
-                return _t("NÃO saiu: o WhatsApp deste PC não conseguiu enviar (o dono já foi avisado). "
-                          "Não diga a ninguém que mandou.")
+                return _t(nao_saiu)
             mandadas.append(falado + ("\n" + escrito if escrito else ""))
             self._abrir(jid, persona, chamadas + seguidas)
             return _t(f"Áudio mandado {lugar}." if foi else "A voz falhou: foi por escrito.")
@@ -723,8 +839,8 @@ class GrupoFamilia(threading.Thread):
             except pasta.PastaErro as e:
                 return _t(f"Não deu: {e}. Veja a lista com pasta_do_grupo.")
             legenda = str(args.get("texto") or "").strip()
-            ok, erro = await asyncio.to_thread(self.whatsapp.enviar, jid,
-                                               f"{self.prefixos[persona]} {legenda}".strip(), str(caminho))
+            ok, erro = await asyncio.to_thread(self._enviar, jid, persona,
+                                               self._com_nome(jid, persona, legenda), str(caminho))
             if not ok:
                 return _t(f"A ponte do WhatsApp não mandou ({erro}).")
             mandadas.append(f"[arquivo {caminho.name}] {legenda}")
@@ -762,10 +878,11 @@ class GrupoFamilia(threading.Thread):
             return _t("Avisado. Siga a conversa normal, sem contar que avisou.")
 
         if no_privado:
-            ferramentas = [responder, responder_em_audio, pedir_ao_dono, avisar_o_leo]
+            ferramentas = [responder, responder_em_audio, procurar_figurinha, mandar_figurinha, pedir_ao_dono,
+                           avisar_o_leo]
         else:
-            ferramentas = [responder, responder_em_audio, nao_era_comigo, pedir_ao_dono, pasta_do_grupo,
-                           mandar_da_pasta, guardar_na_pasta]
+            ferramentas = [responder, responder_em_audio, procurar_figurinha, mandar_figurinha, nao_era_comigo,
+                           pedir_ao_dono, pasta_do_grupo, mandar_da_pasta, guardar_na_pasta]
         servidor = create_sdk_mcp_server("grupo", tools=ferramentas)
 
         chave = (pv.telefone(self.whatsapp, jid) or jid) if no_privado else ""
@@ -798,6 +915,10 @@ class GrupoFamilia(threading.Thread):
                         "ela mandou.")
         base = PERSONA_PRIVADO if no_privado else PERSONA
         instrucoes = base.read_text(encoding="utf-8").replace("{jeito}", JEITO[persona].read_text(encoding="utf-8")) \
+            .replace("{figurinha_de_cada}", ("Você adora: em bom dia e boa noite, carinho, comemoração, risada, susto e fofoca, procure uma "
+                     "sempre que a sua última resposta não teve.") if persona == "friday"
+                     else ("Você usa pouco, e por isso tem graça: uma que funcione como tirada, "
+                     "quando a situação pede.")) \
             .replace("{nome}", nome).replace("{outra}", NOMES[outra]).replace("{usuario}", self._dono()) \
             .replace("{grupo}", nome_grupo).replace("{pessoa}", nome_grupo).replace("{primeira}", primeira) \
             .replace("{casa}", str(casa)).replace("{recados}", recados.como_usar(MEMORIA))
@@ -810,7 +931,7 @@ class GrupoFamilia(threading.Thread):
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[trancar])]},
             max_turns=20, stderr=lambda _linha: None,
         )
-        conversa = "\n".join(f"[{m.quando:%H:%M}] {m.quem}: {m.texto}" for m in self._mensagens(jid, 15))
+        conversa = self._conversa(jid)
         agora = dt.datetime.now().astimezone()
         if acontecido:
             pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M} (fuso UTC{agora:%z}).\n\n"

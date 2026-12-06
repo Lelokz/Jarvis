@@ -793,7 +793,7 @@ arquivo viram anexo; link e texto vão pra barra de escrever.
   precisa do Sim guarda o `jid` e volta pro grupo de onde veio.
   Teste: `testes/testar_varios_grupos.py`.
   **Jarvis e Friday nos grupos, conversa por pessoa e 👀 (09/11/2026):**
-  quem chama "Friday" é atendido por ela (`💜 Friday:`), com as mesmas regras
+  quem chama "Friday" é atendido por ela (`🌸 Friday:`), com as mesmas regras
   (`persona_grupo.md`) e o jeito dela (`jeito_friday.md`: "chefinho" só pro
   Léo). Depois de responder, só as mensagens de QUEM falou com ele chegam sem
   o nome, por 2 min (antes era o grupo todo por 5 min, e ele se metia na
@@ -805,7 +805,7 @@ arquivo viram anexo; link e texto vão pra barra de escrever.
   `~/.local/share/jarvis/grupo`), e o gancho barra toda ferramenta que não
   for a do grupo, o WebSearch ou o WebFetch. O modelo é o rápido. São no
   máximo 30 chamadas por hora (o limite é do dono).
-- Ferramentas do grupo: `responder` (sai com "🤖 Jarvis:" na frente),
+- Ferramentas do grupo: `responder` (até 4 mensagens curtas; "❄️ Jarvis:" na frente só quando precisa, desde 06/12/2026),
   `nao_era_comigo` (notificação pro dono, no PC e no app, nada de
   WhatsApp), `pedir_ao_dono` e a lista de compras (`grupo-lista.json`).
 - `pedir_ao_dono` → `jarvis/nucleo/aprovacoes.py` (5 min) → evento

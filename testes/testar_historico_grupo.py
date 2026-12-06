@@ -89,7 +89,7 @@ def main() -> int:
     historico.requests.post = post
     g = familia.GrupoFamilia.__new__(familia.GrupoFamilia)
     g.whatsapp = w
-    p = historico.Puxador(w, g._quem, tuple(familia.PREFIXOS.values()))
+    p = historico.Puxador(w, g._quem, familia.TODOS_OS_PREFIXOS)
 
     print("-- H1. pede de 50 em 50 até a primeira mensagem --")
     agora = 1000.0

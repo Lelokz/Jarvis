@@ -26,6 +26,7 @@ from typing import Callable
 import requests
 
 from jarvis import memorias
+from jarvis.grupo import enviadas
 
 ARQUIVO = "historico.txt"
 ESTADO = "historico-estado.json"
@@ -57,7 +58,7 @@ class Puxador:
         self.audios = audios  # jarvis/grupo/audios.py: o texto dos áudios (ou None)
         self.whatsapp = whatsapp
         self.quem = quem  # (remetente, é meu, texto) -> nome, o mesmo do grupo
-        self.prefixos = prefixos  # "🤖 Jarvis:"...: o nome já vai na frente da linha
+        self.prefixos = prefixos  # "❄️ Jarvis:"...: o nome já vai na frente da linha
         self._escrito: dict[str, tuple[int, int]] = {}  # jid -> quantas mensagens o arquivo tinha
 
     def _mais_antiga(self, jid: str) -> tuple[str, bool, dt.datetime] | None:
@@ -114,16 +115,20 @@ class Puxador:
         linhas = self.whatsapp._consultar(
             "SELECT sender, is_from_me, content, timestamp, media_type, id FROM messages "
             "WHERE chat_jid = ? ORDER BY timestamp ASC", (jid,))
+        mandadas = enviadas.todas(jid)
         nomes: dict[tuple[str, bool], str] = {}
         saida = [f"# Histórico do grupo \"{nome_grupo}\" (uma linha por mensagem, a mais antiga primeiro)", ""]
         for s, eu, c, t, midia, i in linhas:
             texto = (c or "").replace("\r", "").replace("\n", " / ").strip()
             chave = (s or "", bool(eu))
             if texto and eu:
-                nome = self.quem(s or "", True, texto)  # "🤖 Jarvis:" vira Jarvis
+                nome = self.quem(s or "", True, texto)  # "❄️ Jarvis:" vira Jarvis
                 for pre in self.prefixos:
                     if texto.startswith(pre):
                         texto = texto[len(pre):].strip()
+                # Deles, sem o nome na frente (06/12/2026).
+                bot = enviadas.de_quem(mandadas, str(i or ""), c or "", self.whatsapp._quando(t).timestamp())
+                nome = {"jarvis": "Jarvis", "friday": "Friday"}.get(bot, nome)
             else:
                 if chave not in nomes:
                     nomes[chave] = self.quem(s or "", bool(eu), "")
