@@ -133,7 +133,6 @@ class Jarvis(private val app: Application) {
     // O Jarvis no grupo da família (beta 0.13.0): configurado no PC? ligado?
     val grupoLigado = mutableStateOf(false)
     // O volume da voz NO PC e o estado das conexões (do evento "ajustes"; beta 0.17.0).
-    val volumeVoz = mutableIntStateOf(100)
     // O PC tem o perfil da voz do dono (null = PC antigo, que não manda).
     val reconheceVoz = mutableStateOf<Boolean?>(null)
     // As vozes dubladas no PC: (Jarvis achada, Friday achada, a pasta); null = PC antigo, que não manda.
@@ -319,11 +318,6 @@ class Jarvis(private val app: Application) {
         volumeAqui.intValue = v.coerceIn(50, 150)
         voz.volume = volumeAqui.intValue
         prefs.edit().putInt("volume_aqui", volumeAqui.intValue).apply()
-    }
-
-    fun mudarVolumeVoz(v: Int) {
-        volumeVoz.intValue = v
-        conexao?.enviar(JSONObject().put("pedir", "ajustes").put("volume_voz", v.coerceIn(0, 100)))
     }
 
     /** O Conectar de Ajustes → Conexões: a resposta volta como o evento "conexao". */
@@ -1030,7 +1024,6 @@ class Jarvis(private val app: Application) {
                 nomeUsuario.value = ev.optString("nome", "")
                 grupoLigado.value = ev.optBoolean("grupo_ligado", false)
                 nomePc.value = ev.optString("pc", "")
-                volumeVoz.intValue = ev.optInt("volume_voz", volumeVoz.intValue)
                 reconheceVoz.value = if (ev.has("reconhece_voz")) ev.optBoolean("reconhece_voz") else null
                 vozesDubladas.value = ev.optJSONObject("vozes")?.let {
                     Triple(it.optBoolean("jarvis"), it.optBoolean("friday"), it.optString("pasta"))

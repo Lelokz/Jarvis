@@ -1805,22 +1805,6 @@ private fun AjustesVoz(modelo: Jarvis) {
             }
         }
     }
-    SecaoDosAjustes("No PC") {
-        // 100% é o de sempre e é o teto: daqui só se abaixa (o volume já machucou o ouvido do Léo).
-        var volume by remember(modelo.volumeVoz.intValue) { mutableFloatStateOf(modelo.volumeVoz.intValue.toFloat()) }
-        LinhaDeAjuste("Volume da voz", "O volume do Jarvis e da Friday na caixa de som do PC.", ultima = true, embaixo = true) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Slider(volume, { volume = it }, valueRange = 0f..100f, steps = 19,
-                    onValueChangeFinished = { modelo.mudarVolumeVoz(volume.roundToInt()) },
-                    enabled = modelo.conectado.value, modifier = Modifier.weight(1f),
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Azul,
-                        inactiveTrackColor = TracoForte, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
-                Spacer(Modifier.width(12.dp))
-                Text("${volume.roundToInt()}%", color = TextoMedio, fontSize = 14.sp, modifier = Modifier.width(44.dp),
-                    textAlign = TextAlign.End)
-            }
-        }
-    }
     modelo.reconheceVoz.value?.let { reconhece ->
         SecaoDosAjustes("Quem fala") {
             LinhaDeAjuste("Reconhecer a tua voz",
@@ -1911,7 +1895,7 @@ private val indiceDosAjustes = listOf(
     AjusteAchavel("Seu nome", "Geral", "geral", Icones.geral, "como ela te chama usuario"),
     AjusteAchavel("Aparência (tema escuro ou claro)", "Geral", "geral", Icones.geral, "tema cor escuro claro"),
     AjusteAchavel("Sempre ouvindo (“hey Jarvis” com a tela desligada)", "Voz e som", "voz", Icones.voz, "ouvido microfone wake"),
-    AjusteAchavel("Volume da voz no PC", "Voz e som", "voz", Icones.som, "alto baixo volume"),
+    AjusteAchavel("Volume da voz no celular", "Voz e som", "voz", Icones.som, "alto baixo volume"),
     AjusteAchavel("Avisos", "Avisos", "avisos", Icones.sino, "notificacao"),
     AjusteAchavel("Uso da assinatura", "Uso", "uso", Icones.uso, "limite claude semana horas ritmo gasto"),
     AjusteAchavel("Modo foco", "Tempo e foco", "foco", Icones.lua, "silencio quieto nao perturbe estudar gravar dormir"),
