@@ -131,8 +131,11 @@ class DetectorDeFala(ctx: Context) {
  * - GRAVANDO: depois do "hey Jarvis" (ou na janela de conversa), grava até
  *   0,8 s de silêncio depois da fala (o Silero decide o que é fala), e
  *   entrega o WAV.
- * - JANELA: logo depois de ele responder, alguns segundos ouvindo SEM
- *   precisar do "hey Jarvis", como no PC; começou a falar, vira GRAVANDO.
+ * - JANELA: a conversa contínua (07/12/2026, igual no PC). Depois do "hey
+ *   Jarvis" e de cada resposta, 35 s ouvindo SEM precisar chamar de novo;
+ *   começou a falar, vira GRAVANDO. Mandou a fala, continua ouvindo até o PC
+ *   dizer que a voz é do Léo: a de outra pessoa não vira mensagem e NÃO
+ *   renova os 35 s.
  *
  * `pausado` (ele falando, ou o Léo segurando o átomo) ignora o microfone:
  * o celular não pode se ouvir.
@@ -143,6 +146,8 @@ class Ouvido(
     private val aoGravar: (Boolean) -> Unit,
     private val aoTerminar: (ByteArray) -> Unit,
     private val aoNivel: (Float) -> Unit,
+    /** 35 s sem o Léo falar: a conversa acabou, volta a esperar o "hey Jarvis". */
+    private val aoDormir: () -> Unit = {},
 ) {
     private enum class Modo { ESPERANDO, GRAVANDO, JANELA }
 
@@ -159,8 +164,8 @@ class Ouvido(
         const val REFRATARIO_MS = 1500L
         const val SILENCIO_FIM_MS = 800L
         const val SEM_FALA_DESISTE_MS = 5000L
-        const val MAXIMO_MS = 15000L
-        const val JANELA_MS = 7000L
+        const val MAXIMO_MS = 60000L         // ele fala bastante: 15 s cortava no meio
+        const val JANELA_MS = 35000L
     }
 
     @SuppressLint("MissingPermission") // o serviço só liga com a permissão dada
@@ -176,14 +181,18 @@ class Ouvido(
         thread = null
     }
 
-    /** Depois que ele termina de responder: ouve sem precisar do "hey Jarvis". */
-    fun abrirJanela() {
-        if (modo == Modo.ESPERANDO) {
-            janelaAte = System.currentTimeMillis() + JANELA_MS
-            modo = Modo.JANELA
-            fala.zerar()
-        }
+    // Outra thread (a da tela) pede; o laço do microfone é quem muda de modo.
+    private enum class Ordem { ABRIR, ESPERAR }
+    private val ordem = java.util.concurrent.atomic.AtomicReference<Ordem?>(null)
+
+    /** A resposta acabou: ouve sem precisar do "hey Jarvis" até `ate` (ms do relógio). */
+    fun abrirJanela(ate: Long = System.currentTimeMillis() + JANELA_MS) {
+        janelaAte = ate
+        ordem.set(Ordem.ABRIR)
     }
+
+    /** A fala era do Léo e o PC está respondendo: só o "hey Jarvis" até acabar. */
+    fun esperarResposta() { ordem.set(Ordem.ESPERAR) }
 
     @SuppressLint("MissingPermission")
     private fun laco() {
@@ -211,11 +220,23 @@ class Ouvido(
                 }
                 if (lidos < 1280) continue
                 val agora = System.currentTimeMillis()
-                if (pausado) { estavaPausado = true; continue }
+                if (pausado) {
+                    // Ela começou a falar com uma gravação aberta: descarta.
+                    if (modo == Modo.GRAVANDO) { aoGravar(false); aoNivel(0f); modo = Modo.JANELA }
+                    gravado.reset()
+                    estavaPausado = true
+                    continue
+                }
                 if (estavaPausado) {
                     // Voltou de uma pausa: o que estava no detector é velho.
                     estavaPausado = false
                     detector.zerar()
+                }
+                // No meio de uma fala dele, a ordem espera a fala acabar.
+                if (modo != Modo.GRAVANDO) when (ordem.getAndSet(null)) {
+                    Ordem.ABRIR -> { modo = Modo.JANELA; fala.zerar(); gravado.reset(); seguidos = 0 }
+                    Ordem.ESPERAR -> if (modo == Modo.JANELA) { modo = Modo.ESPERANDO; gravado.reset(); detector.zerar() }
+                    null -> {}
                 }
                 val x = FloatArray(1280) { bloco[it].toFloat() }
                 when (modo) {
@@ -223,13 +244,20 @@ class Ouvido(
                         val nota = detector.bloco(x)
                         if (nota >= LIMIAR && agora >= refratarioAte) {
                             refratarioAte = agora + REFRATARIO_MS
+                            janelaAte = agora + JANELA_MS
+                            ordem.set(null)
                             aoAcordar()
                             comecar(gravado); inicio = agora; falou = false; seguidos = 0
                             modo = Modo.GRAVANDO
                         }
                     }
                     Modo.JANELA -> {
-                        if (agora > janelaAte) { modo = Modo.ESPERANDO; detector.zerar(); continue }
+                        if (agora > janelaAte) {
+                            modo = Modo.ESPERANDO
+                            gravado.reset(); detector.zerar()
+                            aoDormir()
+                            continue
+                        }
                         if (temFala(x)) seguidos++ else seguidos = 0
                         guardar(gravado, bloco) // o começo da frase não pode se perder
                         if (seguidos >= 2) {
@@ -239,6 +267,7 @@ class Ouvido(
                         } else if (gravado.size() > 16000 * 2) {
                             // Só guarda o último segundo enquanto espera a fala.
                             val b = gravado.toByteArray()
+                            // Meio segundo (16000 bytes) de antes da fala.
                             gravado.reset(); gravado.write(b, b.size - 16000, 16000)
                         }
                     }
@@ -252,9 +281,9 @@ class Ouvido(
                         if (acabou || desistiu) {
                             aoGravar(false); aoNivel(0f)
                             if (acabou) aoTerminar(wav(gravado.toByteArray()))
-                            gravado.reset()
-                            modo = Modo.ESPERANDO
-                            detector.zerar()
+                            gravado.reset(); fala.zerar(); seguidos = 0
+                            // Continua ouvindo: se era outra pessoa, é só seguir no mesmo prazo.
+                            modo = Modo.JANELA
                         }
                     }
                 }

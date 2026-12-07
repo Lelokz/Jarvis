@@ -24,14 +24,17 @@ class Voz(private val aoMudar: (tocando: Boolean) -> Unit = {}) {
     private val pendentes = java.util.concurrent.atomic.AtomicInteger(0)
     // Sobe a cada parar(): o que estava na fila de uma geração velha não toca.
     @Volatile private var geracao = 0
+    /** O quanto a voz soa, em % (100 = como chega do PC). O relógio não muda. */
+    @Volatile var volume = 100
 
     /** `aoMudar(true)` quando começa a tocar, `false` quando a fila esvazia
      * (o átomo fica âmbar enquanto ele fala, como no PC). */
-    fun tocar(taxa: Int, pcm: ByteArray) {
+    fun tocar(taxa: Int, original: ByteArray) {
         if (pendentes.getAndIncrement() == 0) aoMudar(true)
         val minha = geracao
         fila.execute {
             val t = trilhaPara(taxa)
+            val pcm = Ganho.aplicar(original, taxa, volume)
             var feito = 0
             // Em pedaços pequenos: o mudo corta no meio de uma frase.
             while (feito < pcm.size && minha == geracao) {

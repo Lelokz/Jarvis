@@ -42,7 +42,12 @@ data class Mensagem(
     val alteracoes: JSONObject? = null,
     // Chegou agora (não é do histórico): aparece digitando (app beta 0.22.5).
     val aoVivo: Boolean = false,
+    // Cada mensagem tem o seu (beta 0.25.5): é por ele que a animação só
+    // acontece uma vez, quando ela chega.
+    val id: Long = proximoIdDeMensagem.incrementAndGet(),
 )
+
+private val proximoIdDeMensagem = java.util.concurrent.atomic.AtomicLong(0)
 
 /** Um comando do painel Terminal do modo code (app beta 0.20.0). */
 data class LinhaTerminal(val id: String, val cmd: String, val saida: String = "", val erro: Boolean = false,
@@ -83,6 +88,10 @@ class Jarvis(private val app: Application) {
 
     val mensagens = mutableStateListOf<Mensagem>()       // a conversa de agora
     val mensagensVendo = mutableStateListOf<Mensagem>()  // uma antiga, aberta na gaveta
+    // O que cada mensagem já animou (beta 0.25.5). Mora aqui e não na tela: a
+    // lista joga fora o que sai da vista, e a mensagem digitava tudo de novo.
+    val entraram = HashSet<Long>()
+    val digitado = HashMap<Long, Float>()
     val anexos = mutableStateListOf<Anexo>()
     // A janela nova (beta 0.6): as conversas, o que está escolhido e o uso.
     val conversas = mutableStateListOf<Conversa>()
@@ -182,6 +191,8 @@ class Jarvis(private val app: Application) {
 
     private val principal = android.os.Handler(android.os.Looper.getMainLooper())
     private val voz = Voz { t -> principal.post { mudouTocando(t) } }
+    // O volume da voz NESTE celular, em % do que soa (120 = uns 20% mais alto).
+    val volumeAqui = androidx.compose.runtime.mutableIntStateOf(prefs.getInt("volume_aqui", 120))
     private val gravador = Gravador { n -> principal.post { nivel.floatValue = n } }
     private var conexao: Conexao? = null
     private var proximoLocal = 1
@@ -203,6 +214,7 @@ class Jarvis(private val app: Application) {
         }
 
     init {
+        voz.volume = volumeAqui.intValue
         if (configurado.value) conectar()
         Novidades.agendar(app)
     }
@@ -254,10 +266,10 @@ class Jarvis(private val app: Application) {
             if (ok) {
                 avisarMudo()
                 viewModelScope.launch(Dispatchers.IO) { Novidades.buscar(app); conferirVersao(); conferirDesbloqueio(); conferirPedidos() }
-                // O histórico vem de novo a cada conexão: começa do zero. Os
-                // anexos ainda não enviados sobem de novo (a porta nova não
-                // conhece os da conexão que caiu).
-                mensagens.clear()
+                // O histórico vem de novo a cada conexão e o `preencher` troca a
+                // lista sem piscar. Os anexos ainda não enviados sobem de novo
+                // (a porta nova não conhece os da conexão que caiu).
+                respondendo = false
                 esperandoOk.clear()
                 pedirConversas()
                 for (a in anexos.toList()) subir(a.copy(idServidor = null, erro = ""))
@@ -301,6 +313,12 @@ class Jarvis(private val app: Application) {
     /** Os ajustes de novo (o estado das conexões de agora). */
     fun pedirAjustes() {
         conexao?.enviar(JSONObject().put("pedir", "ajustes"))
+    }
+
+    fun mudarVolumeAqui(v: Int) {
+        volumeAqui.intValue = v.coerceIn(50, 150)
+        voz.volume = volumeAqui.intValue
+        prefs.edit().putInt("volume_aqui", volumeAqui.intValue).apply()
     }
 
     fun mudarVolumeVoz(v: Int) {
@@ -810,8 +828,15 @@ class Jarvis(private val app: Application) {
             app,
             aoAcordar = { principal.post { acordou() } },
             aoGravar = { g -> principal.post { gravando.value = g } },
-            aoTerminar = { wav -> principal.post { usarAnexos(); conexao?.enviar(wav) } },
+            // Só a voz do Léo vira mensagem: quem confere é o PC. Os anexos
+            // ficam para quando for ele.
+            aoTerminar = { wav -> principal.post {
+                fimDaFala = System.currentTimeMillis()
+                conexao?.enviar(JSONObject().put("pedir", "so_minha_voz"))
+                conexao?.enviar(wav)
+            } },
             aoNivel = { n -> principal.post { nivel.floatValue = n } },
+            aoDormir = { principal.post { if (!respondendo) { conversando = false; diag("conversa encerrada: 35 s sem fala") } } },
         ).also { it.pausado = tocando.value; it.ligar() }
         diag("ouvido ligado")
     }
@@ -821,7 +846,37 @@ class Jarvis(private val app: Application) {
         ouvido = null
     }
 
+    // A conversa contínua (07/12/2026, igual no PC): o "hey Jarvis" começa;
+    // cada resposta reabre o microfone; 35 s sem ele falar, acaba.
+    private var conversando = false
+    private var respondendo = false     // a fala dele foi aceita e a resposta ainda não acabou
+    private var reabrirAte = 0L         // até quando ouvir quando a voz terminar (0 = 35 s a partir dali)
+    private var fimDaFala = 0L
+
+    /** Os avisos do PC sobre a conversa, no evento "voz" sem som. */
+    private fun avisoDaVoz(ev: JSONObject) {
+        if (ev.has("minha")) {
+            if (ev.optBoolean("minha")) {
+                conversando = true
+                respondendo = true
+                ouvido?.esperarResposta()
+            }
+        } else if (ev.optBoolean("acabou")) {
+            respondendo = false
+            if (ev.optBoolean("dormir")) conversando = false
+            // Ela ficou calada (não era com ela): o tempo conta da fala dele, sem renovar.
+            reabrirAte = if (ev.optBoolean("calado")) fimDaFala + Ouvido.JANELA_MS else 0L
+            if (!tocando.value) voltarAOuvir()
+        }
+    }
+
+    private fun voltarAOuvir() {
+        if (!conversando || respondendo) return
+        ouvido?.abrirJanela(if (reabrirAte > 0) reabrirAte else System.currentTimeMillis() + Ouvido.JANELA_MS)
+    }
+
     private fun acordou() {
+        conversando = true
         // Sem voz: vibra, para responder rápido e não fazer barulho.
         val v = app.getSystemService(Vibrator::class.java)
         if (Build.VERSION.SDK_INT >= 26) v?.vibrate(VibrationEffect.createOneShot(60, 200)) else @Suppress("DEPRECATION") v?.vibrate(60)
@@ -831,10 +886,11 @@ class Jarvis(private val app: Application) {
     private fun mudouTocando(t: Boolean) {
         tocando.value = t
         val o = ouvido ?: return
-        // Ele falando: o celular não pode se ouvir. Terminou: uns segundos
-        // ouvindo sem precisar do "hey Jarvis", como no PC.
+        // Ele falando: o celular não pode se ouvir. Só volta a ouvir quando a
+        // resposta INTEIRA acabou: entre uma frase e outra o som também para,
+        // e antes o tempo de ouvir era gasto ali.
         o.pausado = t || segurandoAtomo
-        if (!t) o.abrirJanela()
+        if (!t) voltarAOuvir()
     }
 
     /** Um recado para o log do PC (logs/porta-remota.log): o que o app viu. */
@@ -1037,6 +1093,7 @@ class Jarvis(private val app: Application) {
             }
             "voz" -> {
                 val pcm = ev.optString("pcm")
+                if (pcm.isEmpty()) avisoDaVoz(ev)
                 if (pcm.isNotEmpty() && !mudo.value && agora() >= calarVozAte) voz.tocar(ev.optInt("taxa", 24000), Base64.decode(pcm, Base64.DEFAULT))
             }
             "anexo_ok", "anexo_erro" -> {
@@ -1118,9 +1175,20 @@ class Jarvis(private val app: Application) {
 
     /** A conversa que JÁ existia (histórico, conversa retomada ou aberta). */
     private fun preencher(lista: MutableList<Mensagem>, falas: org.json.JSONArray?) {
+        // A mesma conversa chegando de novo (reconectou): cada mensagem que já
+        // estava na tela continua sendo ela, sem se redesenhar.
+        val antes = lista.toMutableList()
         lista.clear()
         pularFalaAte = 0.0
         if (falas == null) return
+        montar(lista, falas)
+        for (i in lista.indices) {
+            val j = antes.indexOfFirst { it.quem == lista[i].quem && it.texto == lista[i].texto }
+            if (j >= 0) lista[i] = lista[i].copy(id = antes.removeAt(j).id)
+        }
+    }
+
+    private fun montar(lista: MutableList<Mensagem>, falas: org.json.JSONArray) {
         for (k in 0 until falas.length()) {
             val f = falas.getJSONObject(k)
             val quando = f.optDouble("quando", agora())

@@ -34,3 +34,18 @@ relógio ainda não foi medido. Frase curta ("sim", "pode") fica abaixo de
 1,5 s e não dá para confiar.
 
 Script: `rascunho/voz_leo/medir.py` (venv do treino da voz).
+
+## Falas curtas, para a conversa contínua do celular (07/12/2026)
+
+`QuemFala.so_o_dono`: o silêncio sai da conta e o limiar muda com o tanto de
+fala (2 s ou mais: 0,30; 1 a 2 s: 0,25; menos de 1 s: 0,25, ou 0,20 se ele
+falou no último minuto). Léo = áudios de celular fora do perfil; outro = uma
+voz só (o dublador do treino), então ainda falta medir com gente de verdade.
+
+| fala | Léo aceito (1ª fala / na conversa) | outro aceito |
+|---|---|---|
+| 0,6 s | 56% / 69% | 0% / 1% |
+| 1 s | 75% / 83% | 0% / 2% |
+| 1,5 s | 90% / 94% | 1% / 1% |
+| 2,5 s | 92% / 94% | 0% |
+| 5 s | 98% | 0% |

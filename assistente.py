@@ -2577,7 +2577,8 @@ def conversar(cfg: config.Config) -> int:
                 agente_cel.pausar_o_pc = lambda: ciclo.pedidos_de_pausa.append(1)
                 ciclo.lado_cel = LadoCelular(agente_cel, emissor, transcritor, lambda: ciclo.voz,
                                              lambda: getattr(agente, "persona", "jarvis"), registrador, cfg.persona,
-                                             avisar=ponte.avisar, retomar_o_pc=ciclo.retomar_o_pc)
+                                             avisar=ponte.avisar, retomar_o_pc=ciclo.retomar_o_pc,
+                                             quem_fala=lambda: ciclo.quem_fala)
                 threading.Thread(target=agente_cel.iniciar, daemon=True, name="nova-celular").start()
             print(REGUA)
             _linha("dormindo", 'diga "hey Jarvis"  (ctrl+c encerra)')

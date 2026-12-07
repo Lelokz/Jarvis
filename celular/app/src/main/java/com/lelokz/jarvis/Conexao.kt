@@ -50,6 +50,8 @@ class Conexao(
                     .put("historico", historico)
                     .put("quem", quem)
                     .put("janela", janela)
+                    // O app toca a voz frase por frase (beta 0.25.5); o relógio não.
+                    .put("fluxo", janela)
                     .toString())
                 principal.post { aoMudar(true, "") }
             }

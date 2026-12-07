@@ -59,6 +59,25 @@ class QuemFala:
         e = self._sessao.run(None, {"fbank": self.fbank(audio)[None]})[0][0]
         return e / np.linalg.norm(e)
 
+    def so_o_dono(self, audio: np.ndarray, na_conversa: bool = False) -> Voz:
+        """A conversa contínua do celular (07/12/2026): SÓ a voz do Léo passa, e
+        aqui a fala curta também tem que se decidir. O silêncio sai da conta e a
+        exigência muda com o tanto de fala (medicoes/voz-do-leo.md, "falas
+        curtas"). `na_conversa`: ele acabou de falar, a curtinha ("sim") é mais
+        provável que seja dele."""
+        n = len(audio) // 320
+        if self.perfil is None or n == 0:
+            return Voz("outra", 0.0, 0.0)
+        blocos = audio[: n * 320].reshape(n, 320)
+        energia = np.sqrt((blocos ** 2).mean(axis=1))
+        fala = blocos[energia > max(0.1 * float(np.percentile(energia, 95)), 1e-4)].reshape(-1)
+        segundos = len(fala) / TAXA
+        if segundos < 0.2:
+            return Voz("outra", 0.0, segundos)
+        nota = float(self.impressao(fala) @ self.perfil)
+        limiar = 0.30 if segundos >= 2 else 0.25 if segundos >= 1 or not na_conversa else 0.20
+        return Voz("leo" if nota >= limiar else "outra", nota, segundos)
+
     def quem(self, audio: np.ndarray) -> Voz:
         """`audio`: float32 16 kHz, de -1 a 1."""
         segundos = len(audio) / TAXA

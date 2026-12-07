@@ -189,6 +189,17 @@ CLIENTES -> ASSISTENTE
         (v2, opcional no "falar" e no "ouvir") O celular está no mudo: a
         resposta vai só em texto, e a voz nem é gerada (mais rápido).
 
+    "so_dono": true
+        (opcional no "ouvir", 07/12/2026) A conversa contínua do celular: só
+        vira mensagem se a voz for a do dono. A resposta da conferência vai só
+        pra quem pediu: {"ev":"voz", "para":id, "fim":true, "minha":bool}.
+
+    "fluxo": true
+        (opcional no "ola", 07/12/2026) O app que toca a voz frase por frase,
+        com o texto chegando em pedaços. Quando a resposta inteira acabou:
+        {"ev":"voz", "para":id, "fim":true, "acabou":true, "calado":bool,
+        "dormir":bool}.
+
 **O "ola" é obrigatório antes de qualquer evento.** Quem não se apresentou não
 recebe difusão. Não é cerimônia: é o que garante que tudo o que chega depois do
 histórico seja novo, sem um evento ao vivo escapar pela brecha entre conectar e
@@ -459,7 +470,8 @@ def ler_pedido(linha: bytes) -> tuple[str, dict[str, Any]]:
         caminho = Path(arquivo).resolve()
         if caminho.parent != pasta_audio().resolve() or caminho.suffix != ".pcm":
             raise ErroDeProtocolo("'ouvir' só aceita .pcm da pasta de áudio da ponte")
-        return tipo, {"arquivo": str(caminho), "anexos": _anexos(objeto), "mudo": _mudo(objeto)}
+        return tipo, {"arquivo": str(caminho), "anexos": _anexos(objeto), "mudo": _mudo(objeto),
+                      "so_dono": objeto.get("so_dono") is True}
 
     if tipo == "ola":
         quantas = objeto.get("historico", 0)
@@ -473,6 +485,7 @@ def ler_pedido(linha: bytes) -> tuple[str, dict[str, Any]]:
         if not isinstance(janela, bool):
             raise ErroDeProtocolo("'janela' tem que ser true ou false")
         return tipo, {"historico": min(quantas, MAX_HISTORICO), "voz": voz, "janela": janela,
+                      "fluxo": objeto.get("fluxo") is True,
                       "quem": quem if isinstance(quem, str) else ""}
     return tipo, {}
 

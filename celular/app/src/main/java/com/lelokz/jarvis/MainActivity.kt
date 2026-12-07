@@ -83,6 +83,13 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.DragInteraction
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -704,9 +711,29 @@ private fun Chat(modelo: Jarvis, abrirSeletores: () -> Unit) {
 
     // Acompanha o fim da conversa: fala nova e o texto crescendo.
     val ultimo = falas.lastOrNull()
-    LaunchedEffect(falas.size, ultimo?.texto?.length, pensando, modelo.vendo.value) {
+    // Ele subiu pra ler? Fica onde está. Voltou pro fim (ou mandou algo), acompanha de novo.
+    var seguir by remember { mutableStateOf(true) }
+    LaunchedEffect(modelo.vendo.value) { seguir = true }
+    LaunchedEffect(ultimo?.id) { if (ultimo?.quem == Quem.VOCE) seguir = true }
+    LaunchedEffect(lista) {
+        lista.interactionSource.interactions.collect { if (it is DragInteraction.Start) seguir = false }
+    }
+    LaunchedEffect(lista) {
+        snapshotFlow { lista.isScrollInProgress }.collect { rolando -> if (!rolando && lista.faltaPraFim() < 120) seguir = true }
+    }
+    LaunchedEffect(falas.size, pensando, modelo.vendo.value, seguir) {
         val n = falas.size + (if (pensando) 1 else 0)
-        if (n > 0) lista.scrollToItem(n - 1, Int.MAX_VALUE / 2)
+        if (seguir && n > 0) lista.scrollToItem(n - 1, Int.MAX_VALUE / 2)
+    }
+    // O texto se escrevendo (ou o teclado abrindo): desce junto, sem pular.
+    LaunchedEffect(lista) {
+        snapshotFlow { if (seguir) lista.faltaPraFim() else 0 }.collect { falta ->
+            if (falta > 0) try {
+                lista.scrollBy(if (falta == Int.MAX_VALUE) 100_000f else falta.toFloat())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                currentCoroutineContext().ensureActive()   // foi o dedo dele: só esta rolagem parou
+            }
+        }
     }
 
     fun enviar(t: String = texto) {
@@ -757,15 +784,15 @@ private fun Chat(modelo: Jarvis, abrirSeletores: () -> Unit) {
             ) {
                 // A última resposta dele: os botões ficam sempre à vista.
                 val ultimaResposta = falas.indexOfLast { it.quem == Quem.JARVIS || it.quem == Quem.PAINEL }
-                itemsIndexed(falas) { i, m ->
-                    Item(m, ultima = i == ultimaResposta, sopro = if (m.aoVivo) -1 else maxOf(0, i - (falas.size - 8)) * 35, responder = { r -> enviar(r) },
+                itemsIndexed(falas, key = { _, m -> m.id }) { i, m ->
+                    Item(m, modelo, ultima = i == ultimaResposta, sopro = if (m.aoVivo) -1 else maxOf(0, i - (falas.size - 8)) * 35, responder = { r -> enviar(r) },
                         ouvir = { modelo.repetir(it) },
                         refazer = { falas.subList(0, i).lastOrNull { it.quem == Quem.VOCE }?.let { enviar(it.texto) } },
                         avaliar = { t, n -> modelo.avaliar(t, n) },
                         desfazer = { id, a -> modelo.desfazer(id, a) },
                         verArquivo = { a -> modelo.abrirPaineis("mudancas", a) })
                 }
-                if (pensando) item {
+                if (pensando) item(key = "pensando") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AtomoFixo(Roxo, 26.dp)
                         Spacer(Modifier.width(10.dp))
@@ -963,26 +990,43 @@ private fun BarraDeEscrever(modelo: Jarvis, texto: String, mudar: (String) -> Un
 
 // -- uma fala ---------------------------------------------------------------------
 
+/** Quantos pixels faltam pro fim da conversa (Int.MAX_VALUE: o último item nem está à vista). */
+private fun androidx.compose.foundation.lazy.LazyListState.faltaPraFim(): Int {
+    val l = layoutInfo
+    val u = l.visibleItemsInfo.lastOrNull() ?: return 0
+    if (u.index < l.totalItemsCount - 1) return Int.MAX_VALUE
+    return maxOf(0, u.offset + u.size + l.afterContentPadding - l.viewportEndOffset)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Item(
-    m: Mensagem, ultima: Boolean = false, sopro: Int = -1, responder: (String) -> Unit,
+    m: Mensagem, modelo: Jarvis, ultima: Boolean = false, sopro: Int = -1, responder: (String) -> Unit,
     ouvir: (String) -> Unit = {}, refazer: () -> Unit = {}, avaliar: (String, String) -> Unit = { _, _ -> },
     desfazer: (String, String) -> Unit = { _, _ -> }, verArquivo: (String) -> Unit = {},
 ) {
     val area = LocalClipboardManager.current
     // Os botões da resposta: sempre na última; nas outras, tocando nela.
     var mostrarBotoes by remember { mutableStateOf(false) }
-    var nota by remember(m.quando) { mutableStateOf("") }
+    var nota by remember(m.id) { mutableStateOf("") }
     // A conversa antiga abre em sopros: as últimas falas surgem uma depois da outra.
-    val entrada = remember(m.quando) { Animatable(if (sopro >= 0) 0f else 1f) }
-    LaunchedEffect(m.quando) {
+    // Uma vez só: rolar a conversa (ou chegar mensagem nova) não repete.
+    val entrada = remember(m.id) { Animatable(if (sopro >= 0 && m.id !in modelo.entraram) 0f else 1f) }
+    LaunchedEffect(m.id) {
+        modelo.entraram.add(m.id)
         if (sopro >= 0 && entrada.value < 1f) { delay(sopro.toLong()); entrada.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
     }
     // Digitando: a resposta ao vivo aparece letra por letra, um pouco mais rápido que a voz;
     // atrasou, acelera e alcança. O histórico entra inteiro.
-    var mostrados by remember(m.quando) { mutableStateOf(if (m.aoVivo) 0f else Float.MAX_VALUE) }
-    LaunchedEffect(m.quando, m.texto) {
+    var mostrados by remember(m.id) { 
+        // Chegou com o app fechado ou fora da vista (a conversa com a tela desligada): já entra inteira.
+        val nova = m.aoVivo && (m.escrevendo || System.currentTimeMillis() / 1000.0 - m.quando < 3)
+        mutableStateOf(modelo.digitado[m.id] ?: if (nova) 0f else Float.MAX_VALUE)
+    }
+    // Saiu da tela: conta como escrita até aqui (voltando, não digita de novo).
+    val textoAgora by rememberUpdatedState(m.texto)
+    DisposableEffect(m.id) { onDispose { modelo.digitado[m.id] = textoAgora.length.toFloat() } }
+    LaunchedEffect(m.id, m.texto) {
         var antes = 0L
         while (mostrados < m.texto.length) {
             withFrameMillis { agora ->
@@ -1746,8 +1790,20 @@ private fun AjustesGeral(modelo: Jarvis) {
 private fun AjustesVoz(modelo: Jarvis) {
     val alternarOuvido = lembrarAlternarOuvido(modelo)
     SecaoDosAjustes("Neste celular") {
-        LinhaDeAjuste("Sempre ouvindo", "O \"hey Jarvis\" funciona com o app fechado e a tela desligada (o mesmo botão do topo).",
-            ultima = true) { Chave(modelo.sempreOuvindo.value) { alternarOuvido() } }
+        LinhaDeAjuste("Sempre ouvindo", "O \"hey Jarvis\" funciona com o app fechado e a tela desligada (o mesmo botão do topo).") { Chave(modelo.sempreOuvindo.value) { alternarOuvido() } }
+        var aqui by remember(modelo.volumeAqui.intValue) { mutableFloatStateOf(modelo.volumeAqui.intValue.toFloat()) }
+        LinhaDeAjuste("Volume da voz no celular", "O quanto o Jarvis e a Friday soam aqui. Cuidado com fone acima de 120%.",
+            ultima = true, embaixo = true) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Slider(aqui, { aqui = it }, valueRange = 50f..150f, steps = 9,
+                    onValueChangeFinished = { modelo.mudarVolumeAqui(aqui.roundToInt()) }, modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Azul,
+                        inactiveTrackColor = TracoForte, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
+                Spacer(Modifier.width(12.dp))
+                Text("${aqui.roundToInt()}%", color = TextoMedio, fontSize = 14.sp, modifier = Modifier.width(44.dp),
+                    textAlign = TextAlign.End)
+            }
+        }
     }
     SecaoDosAjustes("No PC") {
         // 100% é o de sempre e é o teto: daqui só se abaixa (o volume já machucou o ouvido do Léo).

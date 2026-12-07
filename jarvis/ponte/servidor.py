@@ -60,6 +60,8 @@ class Pedido:
     # 14/11/2026: de que lado veio. "pc" = a janela/barra (a NOVA do PC); "cel" = o app e o
     # relógio, que têm a SUA conversa (a NOVA do celular), separada da do PC.
     lado: str = "pc"
+    so_dono: bool = False  # "ouvir": só vale se for a voz do Léo (a conversa contínua do celular)
+    fluxo: bool = False    # o app toca a voz frase por frase
 
 
 @dataclass(eq=False)
@@ -73,6 +75,8 @@ class _Cliente:
     # Disse "janela": true: um corpo que também mostra a janela nova (o app do
     # celular) e quer os eventos dela. Quem não é corpo sempre quer.
     quer_janela: bool = False
+    # Disse "fluxo": true: toca a voz frase por frase (app beta 0.25.5).
+    fluxo: bool = False
     quem: str = ""
     # Quando disse "ola" (time.time()): o pedido de aprovação do grupo só
     # conta como entregue no app se ele já estava conectado antes do pedido.
@@ -488,6 +492,7 @@ class Servidor:
             cliente.quer_voz = dados.get("voz", False)
             cliente.quer_janela = dados.get("janela", False) or not cliente.quer_voz
             cliente.quem = dados.get("quem", "")
+            cliente.fluxo = dados.get("fluxo", False)
             cel = self._lado(cliente) == "cel"
             self._lado_de[cliente.id] = "cel" if cel else "pc"
             self._direto(cliente, {**self._sessao, "id": cliente.id})
@@ -519,10 +524,11 @@ class Servidor:
                 self._direto(cliente, {"ev": "historico", "falas": falas})
         elif tipo == "falar":
             self._pedidos.put(Pedido("falar", dados["texto"], cliente.id, cliente.quer_voz,
-                                     tuple(dados["anexos"]), dados["mudo"]))
+                                     tuple(dados["anexos"]), dados["mudo"], fluxo=cliente.fluxo))
         elif tipo == "ouvir":
             self._pedidos.put(Pedido("ouvir", dados["arquivo"], cliente.id, cliente.quer_voz,
-                                     tuple(dados["anexos"]), dados["mudo"]))
+                                     tuple(dados["anexos"]), dados["mudo"],
+                                     so_dono=dados["so_dono"], fluxo=cliente.fluxo))
         elif tipo in ("memorias", "ler_memoria", "salvar_memoria"):
             # As Memórias (jarvis/memorias.py): arquivos de texto, respondidos
             # aqui mesmo, sem passar pelo laço de áudio.

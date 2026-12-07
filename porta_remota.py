@@ -335,7 +335,8 @@ def criar_app(cfg: config.Config):
             "pedir": "ola", "quem": str(primeira.get("quem") or "celular")[:40],
             "historico": max(0, min(historico, protocolo.MAX_HISTORICO)), "voz": True,
             # O app do celular mostra a janela nova; o relógio não.
-            "janela": primeira.get("janela") is True}))
+            "janela": primeira.get("janela") is True,
+            "fluxo": primeira.get("fluxo") is True}))
         await escritor.drain()
 
         quem = str(primeira.get("quem") or "celular")[:40]
@@ -346,7 +347,8 @@ def criar_app(cfg: config.Config):
 
         async def da_ponte() -> None:
             while linha := await leitor.readline():
-                if relogio.get("pedido") and linha.startswith((b'{"ev":"jarvis_disse"', b'{"ev":"voz"')):
+                if relogio.get("pedido") and linha.startswith((b'{"ev":"jarvis_disse"', b'{"ev":"voz"')) \
+                        and b'"fim":true' not in linha[:80]:
                     marca = "texto" if linha.startswith(b'{"ev":"jarvis_disse"') else "voz"
                     if marca not in relogio:
                         relogio[marca] = time.monotonic() - relogio["pedido"]
@@ -367,6 +369,7 @@ def criar_app(cfg: config.Config):
         # fala), que leva os anexos junto.
         anexo_chegando: dict | None = None
         mudo = False  # o botão de mudo do app: vai em todo pedido
+        so_dono = False  # a próxima fala gravada é da conversa contínua: só a voz do Léo vale
         pendentes: dict[int, Path] = {}
         proximo_id = 1
 
@@ -379,7 +382,7 @@ def criar_app(cfg: config.Config):
             return pedido
 
         async def do_celular() -> None:
-            nonlocal anexo_chegando, proximo_id, mudo
+            nonlocal anexo_chegando, proximo_id, mudo, so_dono
             while True:
                 msg = await ws.receive()
                 if msg["type"] == "websocket.disconnect":
@@ -405,6 +408,7 @@ def criar_app(cfg: config.Config):
                     relogio.clear()
                     relogio.update(pedido=time.monotonic(), tipo="fala")
                     dados = msg["bytes"]
+                    conferir, so_dono = so_dono, False
                     if len(dados) > MAX_AUDIO_BYTES:
                         await ws.send_text(json.dumps({"ev": "erro", "motivo": "áudio grande demais"},
                                                       ensure_ascii=False))
@@ -417,8 +421,10 @@ def criar_app(cfg: config.Config):
                             ensure_ascii=False))
                         continue
                     caminho = guardar_audio(pcm)
+                    ouvir = {"pedir": "ouvir", "arquivo": str(caminho)}
+                    # Na contínua pode ser a voz de outra pessoa: os anexos esperam o próximo pedido dele.
                     escritor.write(protocolo.codificar(
-                        com_anexos({"pedir": "ouvir", "arquivo": str(caminho)})))
+                        {**ouvir, "so_dono": True, "mudo": mudo} if conferir else com_anexos(ouvir)))
                 elif msg.get("text") is not None:
                     try:
                         pedido = json.loads(msg["text"])
@@ -444,6 +450,9 @@ def criar_app(cfg: config.Config):
                             await ws.send_text(json.dumps({"ev": "anexo_ok", "id": proximo_id, "nome": nome},
                                                           ensure_ascii=False))
                             proximo_id += 1
+                        continue
+                    if isinstance(pedido, dict) and pedido.get("pedir") == "so_minha_voz":
+                        so_dono = True
                         continue
                     if isinstance(pedido, dict) and pedido.get("pedir") == "mudo":
                         mudo = pedido.get("mudo") is True
