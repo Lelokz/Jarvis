@@ -30,7 +30,9 @@ import re
 import subprocess
 import threading
 import time
+import unicodedata
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -73,6 +75,13 @@ CONVERSA_ABERTA_S = 2 * 60
 VALIDADE_DO_ARQUIVO_S = 60 * 60   # pedido de arquivo: ele pode estar sem internet no celular
 
 
+# O que ela sabe das ligações (08/12/2026: o Léo perguntou se podia ligar e ela disse que não).
+LIGACOES = ("**Ligação: dá, sim.** Este número atende ligação de voz do WhatsApp, no privado e nos grupos em que "
+            "vocês estão: é só ligar. Vocês atendem em silêncio; quem ligou chama \"Friday\" ou \"Jarvis\" e quem foi "
+            "chamado conversa falando. Vocês atendem, mas não ligam para ninguém, e vídeo vocês não veem.")
+SEM_LIGACOES = "**Ligação:** por este número (o do {usuario}) você não atende ligação."
+
+
 class Msg(NamedTuple):
     quem: str          # o nome para mostrar
     texto: str
@@ -93,6 +102,29 @@ def chamou(texto: str) -> list[str]:
 # O que ela usa só pra ENTENDER a conversa (ler a memória, procurar no histórico): não
 # conta como "é comigo" pro 👀 (14/11).
 SO_ENTENDENDO = {"Read", "Grep", "Glob", "LS", "Bash", "ToolSearch", "TodoWrite"}
+
+
+# "Friday é muito legal", "a Friday falou...": o nome no começo, mas falando DELA.
+_FALANDO_DELA = {"e", "era", "foi", "ta", "esta", "tava", "estava", "fica", "ficou", "falou", "disse", "respondeu",
+                 "mandou", "faz", "fez", "nao", "sabe", "tem", "parece", "consegue", "vai", "ja", "so", "que"}
+_CUMPRIMENTO = {"oi", "oie", "oii", "oiii", "ei", "hey", "ola", "o", "e", "ai", "fala", "opa", "bom", "boa", "dia",
+                "tarde", "noite", "salve", "eai", "valeu", "obrigado", "obrigada", "entao", "ok", "ta", "tchau"}
+
+
+def chamou_direto(texto: str) -> bool:
+    """Dá pra ver só pelo texto que é PRA ela ("Friday, ...", "oi Jarvis", "... né, Friday?")?
+    É o que deixa o 👀 sair na hora (08/12/2026). Na dúvida, não: aí ele sai quando ela entende."""
+    if re.search(r"(^|,)\s*(jarvis|friday)\s*([,!?:.…]|$)", texto.strip(), re.I):
+        return True
+    # Sem o `normalizar`: ele tira o artigo, e é o "o" de "o Jarvis quebrou" que diz que é SOBRE ele.
+    sem_acento = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if not unicodedata.combining(c))
+    palavras = re.findall(r"\w+", sem_acento)
+    i = next((k for k, w in enumerate(palavras) if w in PREFIXOS), -1)
+    if i < 0 or any(w not in _CUMPRIMENTO for w in palavras[:i]):
+        return False
+    if i and palavras[i - 1] in ("e", "o") and len(palavras) > i + 1:   # "o Jarvis quebrou", "e Friday..."
+        return False
+    return len(palavras) == i + 1 or palavras[i + 1] not in _FALANDO_DELA
 
 
 def avisar_sobre(chamadas: list[Msg]) -> bool:
@@ -169,6 +201,7 @@ def trava_do_grupo(ferramenta: str, entrada: dict, casa: Path | None = None) -> 
 class GrupoFamilia(threading.Thread):
     da_nova = False          # no número próprio da NOVA? (ver __init__)
     prefixos = PREFIXOS
+    _trava_envio = threading.Lock()   # o `ultimo_id` do WhatsApp é um só para todas as conversas
 
     def __init__(self, whatsapp, binario: str, modelo: str, app_desde=None, transcrever=None,
                  falar=None) -> None:
@@ -178,6 +211,16 @@ class GrupoFamilia(threading.Thread):
         self.da_nova = bool(getattr(whatsapp, "da_nova", False))
         self.binario = binario
         self.modelo = modelo
+        # 08/12/2026 (o Léo: "demorando muito"): cada conversa é atendida à parte, e o 👀 sai
+        # quando a mensagem chega. Só com o laço ligado (`run`); nos testes, tudo em ordem.
+        self._em_fundo = False
+        self._fila = ThreadPoolExecutor(max_workers=3, thread_name_prefix="grupo-conversa")
+        self._reacoes = ThreadPoolExecutor(max_workers=4, thread_name_prefix="grupo-olhinhos")
+        self._ocupadas: set[str] = set()
+        self._olhadas: deque[tuple[str, str]] = deque(maxlen=500)
+        self._olho_desde = dt.datetime.now()
+        self._olho_viu: dict[str, deque] = {}
+        self._lidas: dict[str, deque] = {}
         # Desde quando o app do celular está conectado (a ponte), ou None.
         self._app_desde = app_desde or (lambda: None)
         # Pedidos ao dono que foram para o WhatsApp dele: id -> quando foi.
@@ -266,6 +309,15 @@ class GrupoFamilia(threading.Thread):
                              self.whatsapp._quando(t), str(i or ""), rem, midia or "", s or ""))
         return saida
 
+    def _sem_repetir(self, jid: str, desde: dt.datetime, lidas: dict[str, deque]) -> list[Msg]:
+        """As que chegaram a partir de `desde` e ainda não passaram por aqui. A hora do WhatsApp
+        só tem segundos: duas no mesmo segundo se separam pelo id."""
+        ja = lidas.setdefault(jid, deque(maxlen=60))
+        novas = [m for m in self._mensagens(jid, 20)
+                 if (m.quando >= desde if m.id else m.quando > desde) and (not m.id or m.id not in ja)]
+        ja.extend(m.id for m in novas if m.id)
+        return novas
+
     def _conversa(self, jid: str, quantas: int = 20) -> str:
         """A conversa para ela ler, com o que os dois mandaram (a ponte não guarda o
         que sai por ela: antes eles não viam as próprias respostas)."""
@@ -319,12 +371,14 @@ class GrupoFamilia(threading.Thread):
     def _enviar(self, jid: str, persona: str, texto: str, arquivo: str | None = None) -> tuple[bool, str]:
         """Manda e guarda o id: é por ele que a mensagem é deles, e não do Léo."""
         chave = enviadas.anotar(jid, persona, texto, "arquivo" if arquivo else "texto")
-        try:
-            ok, motivo = self.whatsapp.enviar(jid, texto, arquivo) if arquivo else self.whatsapp.enviar(jid, texto)
-        except Exception as e:
-            ok, motivo = False, e.__class__.__name__
+        with self._trava_envio:
+            try:
+                ok, motivo = self.whatsapp.enviar(jid, texto, arquivo) if arquivo else self.whatsapp.enviar(jid, texto)
+            except Exception as e:
+                ok, motivo = False, e.__class__.__name__
+            id_msg = str(getattr(self.whatsapp, "ultimo_id", "") or "")
         if ok:
-            enviadas.confirmar(jid, chave, str(getattr(self.whatsapp, "ultimo_id", "") or ""))
+            enviadas.confirmar(jid, chave, id_msg)
         else:
             enviadas.falhou(jid, chave)
         return ok, motivo
@@ -365,10 +419,11 @@ class GrupoFamilia(threading.Thread):
         if not caminho:
             return False
         try:
-            ok, _ = self.whatsapp.enviar(jid, "", arquivo=str(caminho))
+            with self._trava_envio:
+                ok, _ = self.whatsapp.enviar(jid, "", arquivo=str(caminho))
+                id_msg = getattr(self.whatsapp, "ultimo_id", "")
         finally:
             Path(caminho).unlink(missing_ok=True)
-        id_msg = getattr(self.whatsapp, "ultimo_id", "")
         if ok and id_msg and self._audios:
             self._audios.marcar_do_bot(jid, id_msg, NOMES[persona], texto)
         if ok:
@@ -382,11 +437,13 @@ class GrupoFamilia(threading.Thread):
             return "Não conheço essa figurinha: use um código da lista de procurar_figurinha."
         arquivo, f = achada
         chave = enviadas.anotar(jid, persona, f"(figurinha: {f['mostra']}) {arquivo.stem[:10]}", "figurinha")
-        ok, motivo = self.whatsapp.enviar_figurinha(jid, str(arquivo))
+        with self._trava_envio:
+            ok, motivo = self.whatsapp.enviar_figurinha(jid, str(arquivo))
+            id_msg = str(getattr(self.whatsapp, "ultimo_id", "") or "")
         if not ok:
             enviadas.falhou(jid, chave)
             return f"A figurinha NÃO saiu ({motivo}). Siga sem ela, sem comentar."
-        enviadas.confirmar(jid, chave, str(getattr(self.whatsapp, "ultimo_id", "") or ""))
+        enviadas.confirmar(jid, chave, id_msg)
         return "Figurinha mandada."
 
     def _abrir(self, jid: str, persona: str, msgs: list[Msg]) -> None:
@@ -407,9 +464,17 @@ class GrupoFamilia(threading.Thread):
             self._olhar(jid, m)
 
     def _olhar(self, jid: str, m: Msg) -> None:
-        """O 👀: "já li, estou pensando". Sem a ponte nova, só não aparece."""
-        if not m.id or not hasattr(self.whatsapp, "reagir"):
+        """O 👀: "já vi". Uma vez por mensagem, e sem segurar a resposta (a reação chegou a
+        levar 6 s, com a resposta pronta esperando). Sem a ponte nova, só não aparece."""
+        if not m.id or not hasattr(self.whatsapp, "reagir") or (jid, m.id) in self._olhadas:
             return
+        self._olhadas.append((jid, m.id))
+        if self._em_fundo:
+            self._reacoes.submit(self._reagir, jid, m)
+        else:
+            self._reagir(jid, m)
+
+    def _reagir(self, jid: str, m: Msg) -> None:
         try:
             if self.da_nova:
                 remetente = "" if m.remetente == "nova" else m.de
@@ -440,12 +505,71 @@ class GrupoFamilia(threading.Thread):
         dono = self.whatsapp.dono if self.da_nova else self.whatsapp
         threading.Thread(target=figurinhas.laco, args=(dono.api, self.binario, self.modelo),
                          name="grupo-figurinhas", daemon=True).start()
+        self._em_fundo = True
+        threading.Thread(target=self._laco_olhinhos, name="grupo-vistas", daemon=True).start()
         while True:
-            time.sleep(3)
+            time.sleep(1)
             try:
                 self._uma_volta()
             except Exception:
                 pass  # banco ocupado, ponte fora: tenta na próxima
+
+    def _laco_olhinhos(self) -> None:
+        while True:
+            time.sleep(0.7)
+            try:
+                self._ver_as_novas()
+            except Exception:
+                pass
+
+    def _ver_as_novas(self) -> None:
+        """O 👀 na hora em que a mensagem chega, mesmo com ela ocupada respondendo (08/12/2026,
+        o Léo: "é pra eu saber que visualizou"). No privado, em todas. No grupo, quando dá pra
+        ver que chamaram; o resto (falando dela, conversa seguida, áudio) espera ela entender
+        (14/11: "só quando a mensagem é pra ela")."""
+        for jid in self._jids():
+            for m in self._sem_repetir(jid, self._olho_desde, self._olho_viu):
+                if m.remetente != "nova" and not de_bot(m.texto) and m.midia != "audio" and chamou_direto(m.texto):
+                    self._olhar(jid, m)
+        if not self.da_nova:
+            return
+        for jid, ultima in self._privados():
+            if self.whatsapp._quando(ultima) < self._olho_desde:
+                continue
+            tel = pv.telefone(self.whatsapp, jid)
+            if tel and self._lista.pode(tel):
+                for m in self._sem_repetir(jid, self._olho_desde, self._olho_viu):
+                    if m.remetente != "nova" and not de_bot(m.texto):
+                        self._olhar(jid, m)
+
+    def _a_parte(self, jid: str, fazer, *args) -> bool:
+        """Faz numa thread da conversa, uma coisa por vez em cada uma. False = ainda ocupada."""
+        if not self._em_fundo:
+            fazer(*args)
+            return True
+        if jid in self._ocupadas:
+            return False
+        self._ocupadas.add(jid)
+
+        def rodar() -> None:
+            try:
+                fazer(*args)
+            except Exception:
+                pass  # uma conversa com problema não trava as outras
+            finally:
+                self._ocupadas.discard(jid)
+        self._fila.submit(rodar)
+        return True
+
+    def _quando_der(self, jid: str, fazer) -> None:
+        """Igual ao `_a_parte`, mas espera a conversa desocupar (o que não pode se perder)."""
+        def esperar() -> None:
+            while not self._a_parte(jid, fazer):
+                time.sleep(0.5)
+        if self._em_fundo:
+            threading.Thread(target=esperar, name="grupo-espera", daemon=True).start()
+        else:
+            fazer()
 
     def _laco_historico(self) -> None:
         """Devagar e à parte das respostas: um pedido por grupo a cada volta."""
@@ -503,15 +627,16 @@ class GrupoFamilia(threading.Thread):
                 # 14/11/2026: nada de frase pronta. Quem recebeu o pedido conta, do jeito dela.
                 motivo = "disse que não" if a["estado"] == "recusado" else "não respondeu a tempo"
                 persona = a.get("persona") or "jarvis"
+                aconteceu = (f"O pedido que {a['quem']} te fez («{a['pedido']}») e que você levou ao "
+                             f"{self._dono()}: ele {motivo}. Conte isso para {a['quem']} {ali}, do seu jeito.")
                 try:
-                    asyncio.run(self._atender(jid, persona, [], acontecido=(
-                        f"O pedido que {a['quem']} te fez («{a['pedido']}») e que você levou ao "
-                        f"{self._dono()}: ele {motivo}. Conte isso para {a['quem']} {ali}, do seu jeito.")))
+                    self._quando_der(jid, lambda j=jid, p=persona, x=aconteceu:
+                                     asyncio.run(self._atender(j, p, [], acontecido=x)))
                 except Exception:
                     pass
         for jid in jids:
             try:
-                self._volta_do_grupo(jid)
+                self._a_parte(jid, self._volta_do_grupo, jid)
             except Exception:
                 pass  # um grupo com problema não trava os outros
         # Grupo desmarcado esquece onde parou: se voltar, começa do zero (sem responder o velho).
@@ -535,7 +660,7 @@ class GrupoFamilia(threading.Thread):
                 por_quem.setdefault(quem.lower(), []).append(texto)
             for persona_r, lista in por_quem.items():
                 asyncio.run(self._atender(jid, persona_r, [], recados_da_hora=lista))
-        novas = [m for m in self._mensagens(jid, 20) if m.quando > self._visto[jid]]
+        novas = self._sem_repetir(jid, self._visto[jid], self._lidas)
         if not novas:
             return
         self._visto[jid] = max(m.quando for m in novas)
@@ -574,8 +699,8 @@ class GrupoFamilia(threading.Thread):
                     self._mandar(jid, "Por agora já conversei bastante; daqui a pouco eu volto.", persona)
                 continue
             feitas.append(agora)
-            # 14/11: o 👀 não sai mais aqui (antes de entender): sai quando ela COMEÇA a agir,
-            # ou seja, entendeu que a mensagem é pra ela (ver `trancar` no _atender).
+            # O 👀: na hora, se dá pra ver que é com ela (_ver_as_novas); senão, quando ela
+            # COMEÇA a agir, ou seja, entendeu que é pra ela (14/11, ver `trancar` no _atender).
             asyncio.run(self._atender(jid, persona, chamadas, seguidas=seguidas))
 
     # -- o privado (só no número da NOVA, 14/11/2026) --------------------------------
@@ -587,27 +712,40 @@ class GrupoFamilia(threading.Thread):
         nome = self.whatsapp.nome_de(f"{tel}@s.whatsapp.net" if tel else jid)
         return "alguém" if nome == "alguém fora dos teus contatos" else nome
 
-    def _voltas_do_privado(self) -> None:
-        linhas = self.whatsapp._consultar(
+    def _privados(self) -> list:
+        return self.whatsapp._consultar(
             "SELECT chat_jid, MAX(timestamp) FROM messages WHERE is_from_me = 0 AND "
             "(chat_jid LIKE '%@s.whatsapp.net' OR chat_jid LIKE '%@lid') GROUP BY chat_jid", ())
-        for jid, ultima in linhas:
-            try:
-                if self.whatsapp._quando(ultima) > self._privado_visto.get(jid, self._privado_desde):
-                    self._volta_do_privado(jid)
-            except Exception:
-                pass  # uma conversa com problema não trava as outras
-        # Os recados com hora marcada de cada conversa (a memória dela).
+
+    def _voltas_do_privado(self) -> None:
+        # conversa -> [chegou mensagem?, a memória dela (os recados com hora marcada)]
+        passos: dict[str, list] = {}
+        for jid, ultima in self._privados():
+            if self.whatsapp._quando(ultima) >= self._privado_visto.get(jid, self._privado_desde):
+                passos[jid] = [True, None]
         for arq in (pv.BASE.glob(f"*/{MEMORIA}") if pv.BASE.is_dir() else []):
             jid = pv.estado(arq.parent.name).get("jid", "")
-            venceram = recados.vencidos(arq) if jid else []
+            if jid:
+                passos.setdefault(jid, [False, None])[1] = arq
+        for jid, (chegou, arq) in passos.items():
+            try:
+                self._a_parte(jid, self._passo_do_privado, jid, chegou, arq)
+            except Exception:
+                pass  # uma conversa com problema não trava as outras
+
+    def _passo_do_privado(self, jid: str, chegou: bool, arq: Path | None) -> None:
+        try:
+            if chegou:
+                self._volta_do_privado(jid)
+        finally:
+            venceram = recados.vencidos(arq) if arq else []
             if venceram:
                 asyncio.run(self._atender(jid, pv.estado(arq.parent.name).get("persona") or "friday", [],
                                           recados_da_hora=venceram))
 
     def _volta_do_privado(self, jid: str) -> None:
         desde = self._privado_visto.get(jid, self._privado_desde)
-        novas = [m for m in self._mensagens(jid, 20) if m.quando > desde]
+        novas = self._sem_repetir(jid, desde, self._lidas)
         if novas:
             self._privado_visto[jid] = max(m.quando for m in novas)
         novas = [m for m in novas if m.remetente != "nova" and not de_bot(m.texto)]
@@ -921,7 +1059,8 @@ class GrupoFamilia(threading.Thread):
                      "quando a situação pede.")) \
             .replace("{nome}", nome).replace("{outra}", NOMES[outra]).replace("{usuario}", self._dono()) \
             .replace("{grupo}", nome_grupo).replace("{pessoa}", nome_grupo).replace("{primeira}", primeira) \
-            .replace("{casa}", str(casa)).replace("{recados}", recados.como_usar(MEMORIA))
+            .replace("{casa}", str(casa)).replace("{recados}", recados.como_usar(MEMORIA)) \
+            .replace("{ligacoes}", LIGACOES if self.da_nova else SEM_LIGACOES).replace("{usuario}", self._dono())
         opcoes = ClaudeAgentOptions(
             cli_path=self.binario, cwd=str(casa), model=self.modelo,
             setting_sources=[],  # nada do dono: nem memória, nem MCPs, nem preferências
@@ -930,6 +1069,9 @@ class GrupoFamilia(threading.Thread):
             permission_mode="bypassPermissions",
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[trancar])]},
             max_turns=20, stderr=lambda _linha: None,
+            # As ferramentas já vêm prontas: sem isto, toda resposta gastava uma volta inteira
+            # do modelo só procurando a `responder` (08/12/2026).
+            env={"ENABLE_TOOL_SEARCH": "false"},
         )
         conversa = self._conversa(jid)
         agora = dt.datetime.now().astimezone()
