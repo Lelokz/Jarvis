@@ -287,6 +287,8 @@ class Ligacoes(threading.Thread):
                    f"também está na ligação e responde quando chamam o nome dele/dela.\n\n## Seu jeito\n{jeito}\n\n"
                    "## Ligação\n- Tudo o que você escrever é FALADO: frases curtas, como se fala (uma a três), sem "
                    "lista, link, emoji ou markdown. A resposta final é só o que você vai dizer.\n"
+                   "- Você pesquisa na internet (WebSearch). Não conhece, não tem certeza ou muda com o tempo: pesquise "
+                   "antes de responder. Nunca diga que não pode pesquisar.\n"
                    "- O texto chega transcrito e pode ter erro: se não fizer sentido, pergunte.\n"
                    + ("- Numa ligação de grupo várias pessoas falam e você não sabe quem é quem: não chute nomes.\n"
                       if atual["grupo"] else "")
