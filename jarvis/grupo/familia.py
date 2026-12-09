@@ -1048,7 +1048,8 @@ class GrupoFamilia(threading.Thread):
         if no_privado and not pv.estado(chave).get("apresentada"):
             primeira = (f"## É a PRIMEIRA vez que {nome_grupo} fala com a NOVA\n\nApresente-se nesta resposta, "
                         f"do seu jeito e com as suas palavras (nunca um texto pronto): cumprimente pelo nome, diga "
-                        f"que é a NOVA, assistente do {self._dono()}, que dá pra chamar você ou {NOMES[outra]} pelo "
+                        f"que aqui é a NOVA (sem se dizer assistente de ninguém), que dá pra chamar você ou "
+                        f"{NOMES[outra]} pelo "
                         "nome, e que você está ali se a pessoa quiser conversar. Junto com isso, responda o que "
                         "ela mandou.")
         base = PERSONA_PRIVADO if no_privado else PERSONA

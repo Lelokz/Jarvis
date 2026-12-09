@@ -281,7 +281,9 @@ class Ligacoes(threading.Thread):
         jeito = familia.JEITO[persona].read_text(encoding="utf-8")
         onde = f"numa ligação do grupo \"{atual['nome']}\" do WhatsApp" if atual["grupo"] else \
             f"numa ligação de WhatsApp com {atual['nome']}"
-        sistema = (f"Você é {nome}, assistente do {dono}, {onde}, pelo número da NOVA. {familia.NOMES[outra]} "
+        sistema = (f"Você é {nome}, da NOVA, {onde}, pelo número da NOVA. No WhatsApp você não é assistente do {dono} nem "
+                   f"de ninguém: é você mesmo, uma IA que conversa com as pessoas. Quem criou você foi o {dono} (só se "
+                   f"perguntarem; não invente outra relação com ele). {familia.NOMES[outra]} "
                    f"também está na ligação e responde quando chamam o nome dele/dela.\n\n## Seu jeito\n{jeito}\n\n"
                    "## Ligação\n- Tudo o que você escrever é FALADO: frases curtas, como se fala (uma a três), sem "
                    "lista, link, emoji ou markdown. A resposta final é só o que você vai dizer.\n"
