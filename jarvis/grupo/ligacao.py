@@ -306,12 +306,12 @@ class Ligacoes(threading.Thread):
         agora = dt.datetime.now().astimezone()
         pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M}.\n\nO que foi dito na ligação até aqui:\n{conversa}\n\n"
                   f"Acabaram de dizer: «{texto}». Responda falando, do seu jeito.")
-        opcoes = ClaudeAgentOptions(
-            cli_path=self.grupo.binario, cwd=str(casa), model=self.grupo.modelo, setting_sources=[],
-            system_prompt=sistema, permission_mode="bypassPermissions",
+        opcoes = familia.opcoes_do_whats(
+            cli_path=self.grupo.binario, cwd=str(casa), model=familia.modelo_do_whats(self.grupo.modelo),
+            system_prompt=sistema,
             mcp_servers={"ligacao": create_sdk_mcp_server("ligacao", tools=[pedir_ao_dono, avisar_o_leo])},
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[trancar])]},
-            max_turns=8, stderr=lambda _l: None)
+            max_turns=8)
         partes: list[str] = []
 
         async def rodar():

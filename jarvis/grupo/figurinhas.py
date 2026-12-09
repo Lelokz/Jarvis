@@ -124,7 +124,9 @@ async def _olhar(folhas: list[bytes], binario: str, modelo: str) -> str:
 
     partes = []
     async for msg in query(prompt=entrada(), options=ClaudeAgentOptions(
-            cli_path=binario, model=modelo, setting_sources=[], tools=[], max_turns=1, stderr=lambda _l: None)):
+            cli_path=binario, model=modelo if "sonnet" in modelo or "haiku" in modelo else "claude-sonnet-5-5",
+            setting_sources=[], tools=[], strict_mcp_config=True, max_turns=1, stderr=lambda _l: None,
+            env={"ENABLE_CLAUDEAI_MCP_SERVERS": "false"})):
         for b in getattr(msg, "content", None) or []:
             if getattr(b, "text", None):
                 partes.append(b.text)

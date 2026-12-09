@@ -40,7 +40,7 @@ from jarvis import ajustes
 from jarvis.agente import travas
 from jarvis.nucleo import aprovacoes, recados
 from jarvis.nucleo.atalhos import normalizar
-from jarvis.grupo import audios, enviadas, figurinhas, historico, pasta, quebra
+from jarvis.grupo import audios, enviadas, figurinhas, fotos, historico, pasta, quebra
 from jarvis.grupo import privado as pv
 
 # A Friday também responde nos grupos (09/11/2026), com o mesmo jeito de
@@ -161,6 +161,26 @@ _PESSOAL = re.compile(r"(~|\$HOME|\$\{HOME\}|/home/[\w.-]+)(?!/\.local/share/jar
                       r"|\$env:|%\w+%|\b[a-z]:[\\/]", re.I)
 
 
+# 09/12/2026 (o limite do Léo foi de 3% a 98% numa noite): no WhatsApp, só estas
+# ferramentas, nada dos conectores da conta dele, e NUNCA Opus ("de jeito nenhum").
+FERRAMENTAS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebSearch"]
+
+
+def modelo_do_whats(modelo: str) -> str:
+    return modelo if "sonnet" in modelo or "haiku" in modelo else "claude-sonnet-5-5"
+
+
+def opcoes_do_whats(ferramentas: list[str] | None = None, **kw):
+    from claude_agent_sdk import ClaudeAgentOptions
+    return ClaudeAgentOptions(
+        tools=FERRAMENTAS if ferramentas is None else ferramentas, strict_mcp_config=True, setting_sources=[], effort="low",
+        permission_mode="bypassPermissions", stderr=lambda _linha: None,
+        # ENABLE_TOOL_SEARCH: as ferramentas já vêm prontas (sem uma volta só procurando a
+        # `responder`). Sem conectores: com eles cada resposta lia ~200 mil tokens (08/12).
+        env={"ENABLE_TOOL_SEARCH": "false", "ENABLE_CLAUDEAI_MCP_SERVERS": "false"},
+        **kw)
+
+
 def trava_do_grupo(ferramenta: str, entrada: dict, casa: Path | None = None) -> str | None:
     """Por que a ferramenta é barrada no grupo, ou None se pode.
 
@@ -170,7 +190,9 @@ def trava_do_grupo(ferramenta: str, entrada: dict, casa: Path | None = None) -> 
     conectores da conta dele (Gmail, Agenda, Drive)."""
     casa = casa or CASA
     if ferramenta.startswith("mcp__"):
-        return None if ferramenta.startswith("mcp__grupo__") else "as contas do dono (e-mail, agenda...)"
+        return None if ferramenta.startswith(("mcp__grupo__", "mcp__ligacao__")) else "as contas do dono (e-mail, agenda...)"
+    if ferramenta not in FERRAMENTAS:
+        return "usar essa ferramenta"
     if ferramenta in _COM_CAMINHO:
         caminho = str(entrada.get("file_path") or entrada.get("notebook_path") or entrada.get("path") or "")
         padrao = str(entrada.get("pattern") or "") if ferramenta == "Glob" else ""
@@ -210,7 +232,7 @@ class GrupoFamilia(threading.Thread):
         # O número dela (whatsapp_nova.py): o Léo vem de outro número.
         self.da_nova = bool(getattr(whatsapp, "da_nova", False))
         self.binario = binario
-        self.modelo = modelo
+        self.modelo = modelo_do_whats(modelo)
         # 08/12/2026 (o Léo: "demorando muito"): cada conversa é atendida à parte, e o 👀 sai
         # quando a mensagem chega. Só com o laço ligado (`run`); nos testes, tudo em ordem.
         self._em_fundo = False
@@ -289,7 +311,7 @@ class GrupoFamilia(threading.Thread):
         for s, eu, c, t, i, midia, arquivo in reversed(linhas):
             texto = c or "(mídia)"
             if midia and midia != "audio":   # 14/11: a pasta do grupo ("guarda isso")
-                texto = (f"[{midia}" + (f": {arquivo}" if arquivo and midia == "document" else "") + "] "
+                texto = (f"[{midia}" + (f" {fotos.codigo(str(i))}" if midia == "image" and i else "") + (f": {arquivo}" if arquivo and midia == "document" else "") + "] "
                          + (c or "")).strip()
             if midia == "audio":
                 texto = audios.Audios.como_texto(feitos.get(str(i or "")))
@@ -798,15 +820,14 @@ class GrupoFamilia(threading.Thread):
             pv.guardar_estado(arq.parent.name, resumido_ate=ultima)
 
     def _resumo(self, nome: str, msgs: list[Msg]) -> str:
-        from claude_agent_sdk import ClaudeAgentOptions, query
+        from claude_agent_sdk import query
         conversa = "\n".join(f"[{m.quando:%H:%M}] {m.quem}: {m.texto}" for m in msgs)
         pedido = (f"Conversa de {nome} com a NOVA (Jarvis/Friday) no privado do WhatsApp:\n\n{conversa}\n\n"
                   f"Escreva um RESUMO curto para o {self._dono()} (o dono da NOVA): de 1 a 5 itens com \"-\", "
                   "o que a pessoa conversou e pediu, o que foi feito, e qualquer coisa que ele precise "
                   "saber (perguntas sobre ele, algo pesado ou estranho). Sem copiar as mensagens. "
                   "Responda só com os itens.")
-        opcoes = ClaudeAgentOptions(cli_path=self.binario, model=self.modelo, setting_sources=[],
-                                    allowed_tools=[], max_turns=1, stderr=lambda _l: None)
+        opcoes = opcoes_do_whats([], cli_path=self.binario, model=self.modelo, max_turns=1)
         partes: list[str] = []
 
         async def rodar():
@@ -919,6 +940,17 @@ class GrupoFamilia(threading.Thread):
             self._abrir(jid, persona, chamadas + seguidas)
             return _t(f"Áudio mandado {lugar}." if foi else "A voz falhou: foi por escrito.")
 
+        @tool("ver_foto", "Mostra para você uma foto desta conversa. `codigo`: o que aparece em [image CÓDIGO]; vazio = "
+              "a mais recente.", {"codigo": str})
+        async def ver_foto(args):
+            id_foto = await asyncio.to_thread(fotos.achar, self.whatsapp, jid, str(args.get("codigo") or ""))
+            if not id_foto:
+                return _t("Não achei essa foto nesta conversa. Confira o código.")
+            dados = await asyncio.to_thread(fotos.ver, self.whatsapp, jid, id_foto)
+            if not dados:
+                return _t("Essa foto não abriu agora (não deu pra baixar do WhatsApp). Peça para mandarem de novo.")
+            return {"content": [{"type": "image", "data": dados, "mimeType": "image/jpeg"}]}
+
         @tool("nao_era_comigo", f"A mensagem só falava SOBRE {'o' if persona == 'jarvis' else 'a'} {nome}: "
               "avisa o dono, sem responder no grupo.", {"quem": str, "resumo": str})
         async def nao_era_comigo(args):
@@ -1017,10 +1049,10 @@ class GrupoFamilia(threading.Thread):
 
         if no_privado:
             ferramentas = [responder, responder_em_audio, procurar_figurinha, mandar_figurinha, pedir_ao_dono,
-                           avisar_o_leo]
+                           avisar_o_leo, ver_foto]
         else:
             ferramentas = [responder, responder_em_audio, procurar_figurinha, mandar_figurinha, nao_era_comigo,
-                           pedir_ao_dono, pasta_do_grupo, mandar_da_pasta, guardar_na_pasta]
+                           pedir_ao_dono, pasta_do_grupo, mandar_da_pasta, guardar_na_pasta, ver_foto]
         servidor = create_sdk_mcp_server("grupo", tools=ferramentas)
 
         chave = (pv.telefone(self.whatsapp, jid) or jid) if no_privado else ""
@@ -1062,17 +1094,12 @@ class GrupoFamilia(threading.Thread):
             .replace("{grupo}", nome_grupo).replace("{pessoa}", nome_grupo).replace("{primeira}", primeira) \
             .replace("{casa}", str(casa)).replace("{recados}", recados.como_usar(MEMORIA)) \
             .replace("{ligacoes}", LIGACOES if self.da_nova else SEM_LIGACOES).replace("{usuario}", self._dono())
-        opcoes = ClaudeAgentOptions(
+        opcoes = opcoes_do_whats(
             cli_path=self.binario, cwd=str(casa), model=self.modelo,
-            setting_sources=[],  # nada do dono: nem memória, nem MCPs, nem preferências
             system_prompt=instrucoes,
             mcp_servers={"grupo": servidor},
-            permission_mode="bypassPermissions",
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[trancar])]},
-            max_turns=20, stderr=lambda _linha: None,
-            # As ferramentas já vêm prontas: sem isto, toda resposta gastava uma volta inteira
-            # do modelo só procurando a `responder` (08/12/2026).
-            env={"ENABLE_TOOL_SEARCH": "false"},
+            max_turns=20,
         )
         conversa = self._conversa(jid)
         agora = dt.datetime.now().astimezone()
