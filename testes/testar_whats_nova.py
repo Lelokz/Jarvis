@@ -91,13 +91,13 @@ def bloco(chat, grupo=False, primeira=None, ultima=None, msgs=None):
             "primeira": primeira or AGORA, "ultima": ultima or AGORA}
 
 
-def triagem_com(w, resposta, chamadas):
+def triagem_com(w, resposta, chamadas, enviados=lambda: []):
     def pensar(sistema, pedido):
         chamadas.append((sistema, pedido))
         if isinstance(resposta, Exception):
             raise resposta
         return resposta
-    return T.Triagem(w, estado=lambda: {"fazendo": "no PC"}, pensar=pensar, enviados=lambda: [],
+    return T.Triagem(w, estado=lambda: {"fazendo": "no PC"}, pensar=pensar, enviados=enviados,
                      persona=lambda: "friday")
 
 
@@ -134,6 +134,23 @@ def testar_triagem(tmp: Path) -> None:
     d = t2.decidir(bloco("pedro@lid", msgs=w2.recebidas_desde(ha(1))))
     checa("conversa de 1 hora atrás: vai pro Sonnet (sem timer) e ele pode deixar quieto",
           d.acao == "quieto" and len(ch2) == 1 and "bora jogar sábado?" in ch2[0][1], (d, ch2))
+
+    # 12/12/2026: ele mandou primeiro (pelo celular) e a pessoa respondeu: regra fixa, quieto.
+    w3 = WFalso()
+    w3.eu("ana@lid", "tu vai na festa?", ha(30))
+    w3.chega("ana@lid", "vou sim! e tu?", ha(0.2))
+    ch3 = []
+    d = triagem_com(w3, '{"acao": "chamar", "fala": "A Ana respondeu."}', ch3).decidir(
+        bloco("ana@lid", msgs=w3.recebidas_desde(ha(1))))
+    checa("ele mandou por último pelo celular: quieto, sem nem chamar o Sonnet", d.acao == "quieto" and ch3 == [],
+          (d, ch3))
+    w4 = WFalso()
+    w4.chega("ana@lid", "vou sim! e tu?", ha(0.2))
+    ch4 = []
+    t6 = triagem_com(w4, '{"acao": "chamar", "fala": "A Ana perguntou se tu vai."}', ch4,
+                     enviados=lambda: [(w4.pessoa("ana@lid"), ha(30), "tu vai na festa?")])
+    d = t6.decidir(bloco("ana@lid", msgs=w4.recebidas_desde(ha(1))))
+    checa("se foi pela NOVA (ele não está no celular), pergunta nova ainda chama", d.acao == "chamar" and ch4, (d, ch4))
 
     checa("JSON repetido ou com texto em volta ainda é lido",
           T.ler_json('{"acao": "quieto"}\n{"acao": "quieto"}') == {"acao": "quieto"}
@@ -282,14 +299,29 @@ def testar_ciclo(tmp: Path) -> None:
             ciclo.anunciar_whatsapp()
         palcos = [e for e in g.eventos if e["ev"] == "palco"]
         checa("a fala sai curta", falas[-1:] == ["Tua mãe perguntou. Responde?"], falas)
-        checa("o pop-up abre no palco, com a conversa e a barra de responder",
-              palcos and palcos[0]["acao"] == "mostrar" and "Conversa {" in palcos[0]["qml"]
-              and "campo: true" in palcos[0]["qml"] and palcos[0]["chat"] == "mae@s.whatsapp.net"
-              and "Filho, vai chegar tarde?" in palcos[0]["qml"], palcos)
+        checa("falando, NÃO abre pop-up (12/12: o pop-up é só pra quando ela não pode falar)", not palcos, palcos)
         disse = [e for e in g.eventos if e["ev"] == "jarvis_disse"]
         checa("o aviso vai marcado como whatsapp (a janela e a ponte não põem no chat)",
               disse and all(str(e.get("acao", "")).startswith("whatsapp") for e in disse), disse)
         checa("e fica ouvindo a resposta, com o jid no contexto", "mae@s.whatsapp.net" in ciclo._ctx_whats[0])
+
+        print("-- em foco ela fica calada: pop-up só com a mensagem nova --")
+        g.limpar()
+        falas.clear()
+        ciclo.em_foco = lambda: True
+        w.chega("mae@s.whatsapp.net", "Traz pão")
+        novas = [x for x in w.conversa("mae@s.whatsapp.net") if x[2] == "Traz pão"]
+        tf.prontas = [T.Decisao("mae@s.whatsapp.net", "Mãe", False, "chamar", fala="Tua mãe pediu pão.",
+                                mensagens=novas)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            ciclo.anunciar_whatsapp()
+        palcos = [e for e in g.eventos if e["ev"] == "palco"]
+        checa("em foco: calada, e o pop-up abre com a barra de responder", falas == [] and palcos
+              and palcos[0]["acao"] == "mostrar" and "campo: true" in palcos[0]["qml"]
+              and palcos[0]["chat"] == "mae@s.whatsapp.net", (falas, palcos))
+        checa("só com a mensagem nova (nada da conversa de antes)", palcos and "Traz pão" in palcos[0]["qml"]
+              and "Filho, vai chegar tarde?" not in palcos[0]["qml"], palcos)
+        ciclo.em_foco = lambda: False
 
         print("-- ela manda pela voz: a resposta se digita no pop-up e ele fecha --")
         g.limpar()
@@ -317,10 +349,10 @@ def testar_ciclo(tmp: Path) -> None:
         g.limpar()
         falas.clear()
         ciclo.em_foco = lambda: True
-        tf.prontas = [T.Decisao("x@lid", "Zé", False, "chamar", fala="Zé chamou.")]
+        tf.prontas = [T.Decisao("106@g.us", "106", True, "chamar", fala="Zé chamou.")]
         with contextlib.redirect_stdout(io.StringIO()):
             ciclo.anunciar_whatsapp()
-        checa("em foco, o que não é urgente não fala nem abre pop-up",
+        checa("em foco, grupo que não é urgente não fala nem abre pop-up",
               falas == [] and not [e for e in g.eventos if e["ev"] == "palco"], (falas, g.tipos()))
         checa("e vai pro 'tem mensagem?'", "Zé chamou." in T.PENDENTES.read_text(encoding="utf-8"))
         tf.prontas = [T.Decisao("mae@s.whatsapp.net", "Mãe", False, "chamar", fala="Urgente da tua mãe.",

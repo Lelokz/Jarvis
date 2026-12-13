@@ -641,9 +641,9 @@ class GrupoFamilia(threading.Thread):
                     f"[Pedido de {a['quem']} {onde_veio} do WhatsApp, APROVADO pelo "
                     f"{self._dono()} no celular] {a['pedido']}\n"
                     f"Faça o pedido.{onde} Depois responda {ali} com a ferramenta whatsapp_mandar "
-                    f"(jid {jid}, nome \"{nome}\"" + (", pela_nova=true: fala-se pelo número DELA"
-                                                    if self.da_nova else "") +
-                    f"), começando o texto com \"{self.prefixos[persona]}\" e falando "
+                    f"(jid {jid}, nome \"{nome}\"" + (f", quem={persona}: sai pelo número DELA e o nome entra "
+                                                    "sozinho), falando " if self.da_nova else
+                                                    f"), começando o texto com \"{self.prefixos[persona]}\" e falando ") +
                     f"do jeito {'da Friday' if persona == 'friday' else 'do Jarvis'}, na primeira pessoa."))
             else:
                 # 14/11/2026: nada de frase pronta. Quem recebeu o pedido conta, do jeito dela.

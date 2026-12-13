@@ -456,6 +456,7 @@ class Agente:
             lado=self.lado,
             pausar_o_pc=self.pausar_o_pc,
             pc_ocupado=self.pc_ocupado,
+            persona=lambda: self.persona,
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()

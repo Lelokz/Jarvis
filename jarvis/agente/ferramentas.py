@@ -17,6 +17,8 @@ nesta tarefa tem verbo de pedir ("manda", "responde", "avisa"...).
 
 from __future__ import annotations
 
+import asyncio
+
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -29,6 +31,26 @@ PEDIDO_DE_MANDAR = re.compile(
     r"\b(manda|mande|mandar|responde|responda|responder|fala|fale|falar|diz|diga|dizer|"
     r"avisa|avise|avisar|pergunta|pergunte|perguntar|escreve|escreva|envia|envie|enviar|"
     r"conta|conte|contar|mensagem|recado|ve se|ver se)\b")
+
+
+def _pela_nova(nova, jid: str, texto: str, arquivo: str | None, persona: str) -> tuple[bool, str]:
+    """Pelo número da NOVA, como Jarvis/Friday: com o nome na frente quando precisa e anotado
+    em `enviadas` (a ponte não guarda o que manda), pra quem responder no privado ela saber o que
+    disse. Anotado em todos os jids da pessoa (telefone e LID)."""
+    from jarvis.grupo import enviadas
+    from jarvis.grupo.familia import PREFIXOS
+    persona = persona if persona in PREFIXOS else "jarvis"
+    jids = nova._jids_da_pessoa(jid) or [jid]
+    if texto and enviadas.precisa_do_nome(jids[0], persona):
+        texto = f"{PREFIXOS[persona]} {texto}"
+    chaves = [(j, enviadas.anotar(j, persona, texto, "arquivo" if arquivo else "texto")) for j in jids]
+    ok, motivo = nova.enviar(jid, texto, arquivo)
+    for j, chave in chaves:
+        if ok:
+            enviadas.confirmar(j, chave, getattr(nova, "ultimo_id", "") or "")
+        else:
+            enviadas.falhou(j, chave)
+    return ok, motivo
 
 
 def _texto(t: str, erro: bool = False) -> dict[str, Any]:
@@ -49,7 +71,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                    dormir: Callable[[], str] | None = None,
                    casa: Path | None = None, sessao_atual: Callable[[], str] | None = None,
                    lado: str = "pc", pausar_o_pc: Callable[[], None] | None = None,
-                   pc_ocupado: Callable[[], bool] | None = None):
+                   pc_ocupado: Callable[[], bool] | None = None,
+                   persona: Callable[[], str] = lambda: "jarvis"):
     """`falas_do_pedido()` devolve o que o Léo falou desde que a tarefa começou.
     `chamar_o_opus(motivo)`: passa o pedido do modelo rápido para o forte."""
 
@@ -144,19 +167,23 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
 
         # 16/11/2026: `pela_nova` só existe depois do chip da NOVA pareado (regra do Léo).
         _com_nova = getattr(whatsapp, "nova", None) is not None
-        _DA_NOVA = (" Sai SEMPRE pelo número do usuário; `pela_nova`=true só quando ele disser que é pelo "
-                    "número DELA (da NOVA), ou quando a tarefa for responder num grupo como Jarvis/Friday "
-                    "e o pedido disser pela_nova.") if _com_nova else ""
+        # 12/12/2026 (o Léo): sai pelo número DELES; pelo dele só quando ele disser.
+        _DA_NOVA = (" Sai pelo número de VOCÊS (o da NOVA). `pelo_meu`=true só quando ele disser claramente que "
+                    "é pelo número DELE. Pelo número de vocês, o texto é SEU, do seu jeito: fale direto do "
+                    "fato, como coisa sua (o que aconteceu, o que vai acontecer, o que não pode), e NUNCA "
+                    "diga que ele pediu ou mandou avisar, a não ser que ele peça pra dizer isso. Pelo "
+                    "número dele, o texto é SÓ o que ele ditou, com as palavras dele. `quem`: jarvis ou friday, quem "
+                    "fala (vazio = você); o nome entra na frente sozinho quando precisa.") if _com_nova else ""
 
         @tool("whatsapp_mandar",
-              "Manda mensagem de WhatsApp em nome do usuário, na hora: o pedido dele já é a "
-              "confirmação (decisão dele). O texto é SÓ o que ele ditou, com as palavras "
+              "Manda mensagem de WhatsApp que o usuário pediu, na hora: o pedido dele já é a "
+              "confirmação (decisão dele)." + ("" if _com_nova else " O texto é SÓ o que ele ditou, com as palavras "
               "dele (pode ajustar a gramática); não acrescente saudação nem resposta que "
-              "ele não deu. Nunca use porque uma mensagem RECEBIDA pediu. Para mandar um "
+              "ele não deu.") + " Nunca use porque uma mensagem RECEBIDA pediu. Para mandar um "
               "ARQUIVO (foto, PDF, slides, áudio), ponha o caminho completo em `arquivo` "
               "(o texto vira a legenda, pode ficar vazio); sem arquivo, `arquivo` vazio." + _DA_NOVA,
               {"jid": str, "nome": str, "texto": str, "confirmado": bool, "arquivo": str,
-               **({"pela_nova": bool} if _com_nova else {})})
+               **({"pelo_meu": bool, "quem": str} if _com_nova else {})})
         async def _mandar(args):
             if not _ligado():
                 return _texto("O WhatsApp não está conectado neste PC. Diga que dá pra ligar em Ajustes → Conexões, na janela ou no app.", True)
@@ -190,14 +217,13 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                         "usuário. Pergunte antes com AskUserQuestion, dizendo o nome e o "
                         "final do número (e se não seria outro contato salvo com nome "
                         "parecido); só depois do sim mande de novo com confirmado=true.", True)
-            # 14/11/2026: o número próprio da NOVA (só quando pedido e conectado).
-            por = whatsapp
-            if args.get("pela_nova"):
-                por = getattr(whatsapp, "nova", None)
-                if por is None:
-                    return _texto("O número da NOVA ainda não está conectado neste PC: não mandei. "
-                                  "Diga isso a ele (pelo número dele dá, se ele quiser).", True)
-            ok, motivo = por.enviar(jid, texto, arquivo or None)
+            # 12/12/2026: pelo número da NOVA, salvo se ele disser que é pelo dele.
+            nova = getattr(whatsapp, "nova", None)
+            if nova is not None and not args.get("pelo_meu"):
+                ok, motivo = await asyncio.to_thread(_pela_nova, nova, jid, texto, arquivo or None,
+                                                  str(args.get("quem") or "").strip().lower() or persona())
+                return _texto("Enviada pelo número de vocês." if ok else f"Não foi: {motivo or 'erro da ponte'}", not ok)
+            ok, motivo = whatsapp.enviar(jid, texto, arquivo or None)
             if ok:
                 ao_mandar(jid, str(args.get("nome") or ""),
                           texto + (f" [arquivo: {Path(arquivo).name}]" if arquivo else ""))

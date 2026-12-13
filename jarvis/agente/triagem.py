@@ -228,6 +228,11 @@ class Triagem(threading.Thread):
         if not grupo and antes and antes[-1][3] and all(so_fechamento(m.texto) for m in b["msgs"]):
             # a última coisa antes das novas é a resposta DELE: a pessoa só agradeceu/fechou
             return Decisao(chat, nome, grupo, "quieto")
+        # 12/12/2026 (o Léo, de novo): foi ELE que mandou por último, pelo celular, e a pessoa
+        # respondeu: ele está na conversa e sabe que ela respondeu. Regra fixa, sem o Sonnet.
+        # (Pela NOVA é outra coisa: ele não está no celular, e pedido novo ainda chama.)
+        if not grupo and antes and antes[-1][3] and antes[-1][1] != "Léo (pela NOVA)":
+            return Decisao(chat, nome, grupo, "quieto")
         def marca(q, eu):
             if eu:
                 return ""
@@ -248,7 +253,8 @@ class Triagem(threading.Thread):
         d = Decisao(chat, nome, grupo, acao, fala=str(r.get("fala") or "").strip(),
                     resumo=str(r.get("resumo") or "").strip(), urgente=bool(r.get("urgente")),
                     proativo=str(r.get("proativo") or "").strip() if grupo else "",
-                    mensagens=conversa[-6:])
+                    # 12/12/2026 (o Léo): no pop-up, só o que a pessoa acabou de mandar.
+                    mensagens=[x for x in conversa if x[0] >= novas_desde and not x[3]] or conversa[-1:])
         if d.proativo:
             d.acao, d.fala = "chamar", d.proativo
         if d.acao == "chamar" and not d.fala:

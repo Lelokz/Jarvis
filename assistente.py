@@ -1596,6 +1596,12 @@ class Ciclo:
             self.emissor.emitir("palco", acao="fechar", id=_id_do_zap(chat))
         if not aviso.falar:
             return
+        # 12/12/2026 (o Léo): o pop-up é só pra quando ela NÃO pode falar. Em foco ela fica
+        # calada e mostra só a mensagem nova (de pessoa); falando, nada de pop-up.
+        if self.em_foco() and not (self.jogo or self.gravando) and not aviso.urgente and aviso.popups:
+            for p in aviso.popups:
+                self._abrir_zap(p["chat"], p["nome"], p["mensagens"])
+            return
         # Jogando, gravando ou em foco: só o urgente passa. O resto entra no
         # resumo que ele ouve quando sair (e no "tem mensagem?").
         if (self.jogo or self.gravando or self.em_foco()) and not aviso.urgente:
@@ -1605,9 +1611,6 @@ class Ciclo:
                 from jarvis.agente import triagem
                 triagem.guardar_pendente(triagem.Decisao("", nome, False, "depois", resumo=fala))
             return
-        # O pop-up da conversa no palco (só de pessoa; grupo é só a fala).
-        for p in aviso.popups:
-            self._abrir_zap(p["chat"], p["nome"], p["mensagens"])
         # O aviso é SEMPRE na caixa de som do PC, nunca no celular (decisão do
         # Léo: "imagina no meio da aula"; lá o próprio WhatsApp já notifica).
         corpo, self._corpo = self._corpo, None
@@ -1643,6 +1646,8 @@ class Ciclo:
     def _abrir_zap(self, chat: str, nome: str, mensagens: list, resposta: str = "", ja_vistas: int = 0) -> None:
         """O pop-up do WhatsApp no palco (a peça Conversa, com a barra de responder)."""
         qml = qml_do_zap(nome, mensagens, resposta, ja_vistas)
+        if not resposta:   # o que o pop-up mostrou: a resposta se digita embaixo disso, sem trazer as antigas
+            self._zap_msgs = {**getattr(self, "_zap_msgs", {}), chat: list(mensagens)}
         self.emissor.emitir("palco", acao="mostrar", id=_id_do_zap(chat), onde="direita", qml=qml, chave="", chat=chat)
         if self.avisos is not None:
             if resposta:
@@ -1660,13 +1665,15 @@ class Ciclo:
         aberto = next((c for c in list(self.avisos.abertos) if w.pessoa(c) == w.pessoa(chat)), None)
         if aberto is None:
             return
-        try:
-            msgs = w.conversa(aberto, 6)
-        except Exception:
-            msgs = []
-        # O que acabou de ir já está no banco: tira, pra ele aparecer se digitando.
-        if msgs and msgs[-1][3] and msgs[-1][2].strip() == texto.strip():
-            msgs = msgs[:-1]
+        msgs = getattr(self, "_zap_msgs", {}).get(aberto)
+        if msgs is None:
+            try:
+                msgs = w.conversa(aberto, 6)
+            except Exception:
+                msgs = []
+            # O que acabou de ir já está no banco: tira, pra ele aparecer se digitando.
+            if msgs and msgs[-1][3] and msgs[-1][2].strip() == texto.strip():
+                msgs = msgs[:-1]
         self._abrir_zap(aberto, w.nome_de(aberto), msgs, resposta=texto, ja_vistas=len(msgs[-6:]))
         ident = _id_do_zap(aberto)
         threading.Timer(3.0 + len(texto) * 0.04, lambda: self.emissor.emitir("palco", acao="fechar", id=ident)).start()

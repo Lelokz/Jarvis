@@ -145,7 +145,7 @@ def main() -> int:
     checa("na mensagem da Ana e na do Léo, com quem mandou",
           reacoes == [("M2", f"{ANA_LID}"), ("M1", f"{LEO_LID}")], reacoes)
 
-    print("-- N6. mandar: sai pelo número dele, pela_nova só quando pedido --")
+    print("-- N6. mandar: sai pelo número DELA, o dele só com pelo_meu (12/12) --")
     mandou = []
     dele.enviar = lambda jid, t, a=None: mandou.append(("leo", t)) or (True, "")
     dela.enviar = lambda jid, t, a=None: mandou.append(("nova", t)) or (True, "")
@@ -155,16 +155,30 @@ def main() -> int:
     from jarvis.agente import ferramentas as F
     import inspect
     fonte = inspect.getsource(F)
-    checa("a ferramenta de mandar tem pela_nova e recusa sem o número dela",
-          '"pela_nova": bool' in fonte and "O número da NOVA ainda não está conectado" in fonte)
+    checa("a ferramenta de mandar tem pelo_meu e quem",
+          '"pelo_meu": bool, "quem": str' in fonte)
+
+    class Nova:
+        ultimo_id = "ID1"
+        def __init__(s): s.saiu = []
+        def _jids_da_pessoa(s, j): return [j, "999@lid"]
+        def enviar(s, j, t, a=None): s.saiu.append((j, t)); return True, ""
+    nv = Nova(); J = "554899999@s.whatsapp.net"
+    ok1, _ = F._pela_nova(nv, J, "a prova mudou pra sexta", None, "friday")
+    checa("pelo número dela: sai com a flor na frente", ok1 and nv.saiu[-1] == (J, "🌸 Friday: a prova mudou pra sexta"), nv.saiu)
+    from jarvis.grupo import enviadas as E
+    checa("fica anotado nos dois jids da pessoa (telefone e LID)",
+          any(e.get("id") == "ID1" for e in E.todas(J)) and any(e.get("id") == "ID1" for e in E.todas("999@lid")))
+    F._pela_nova(nv, J, "e leva o livro", None, "friday")
+    checa("logo em seguida, sem repetir o nome", nv.saiu[-1] == (J, "e leva o livro"), nv.saiu)
 
     print("-- N7. o pedido aprovado volta pelo número dela --")
     a = aprovacoes.criar("Ana Clara", "abrir o Spotify", jid=G, persona="friday")
     aprovacoes.responder(a["id"], True)
     g._uma_volta()
     saida = g.pegar()
-    checa("o pedido aprovado manda responder com pela_nova e a flor",
-          saida and saida[0] == "executar" and "pela_nova=true" in saida[1] and "🌸 Friday:" in saida[1], saida)
+    checa("o pedido aprovado manda responder pelo número dela, como Friday",
+          saida and saida[0] == "executar" and "quem=friday" in saida[1] and "pelo número DELA" in saida[1], saida)
 
     con.close()
     print(f"\n{ok} passaram, {falhou} falharam")

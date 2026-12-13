@@ -34,12 +34,12 @@ for chip in (False, True):
     txt = ag.Agente._instrucoes(a)
     tem = "com chip" if chip else "sem chip"
     checa(f"{tem}: regras do número da NOVA {'aparecem' if chip else 'somem'}", ("O número da NOVA" in txt) == chip)
-    checa(f"{tem}: pela_nova {'aparece' if chip else 'some'} das regras", ("pela_nova" in txt) == chip)
+    checa(f"{tem}: pelo_meu {'aparece' if chip else 'some'} das regras", ("pelo_meu" in txt) == chip)
     checa(f"{tem}: o resto das regras fica", "## Nunca frase pronta" in txt)
     checa(f"{tem}: quem-é do privado {'existe' if chip else 'não existe'}",
           len(fe._ferramentas_da_pasta(w)) == (3 if chip else 2))
 
 fonte = Path(fe.__file__).read_text()
-checa("pela_nova só entra na ferramenta de mandar com o chip",
-      '**({"pela_nova": bool} if _com_nova else {})' in fonte)
+checa("pelo_meu só entra na ferramenta de mandar com o chip",
+      '**({"pelo_meu": bool, "quem": str} if _com_nova else {})' in fonte)
 print(f"\n{ok} passaram, {falhou} falharam")
