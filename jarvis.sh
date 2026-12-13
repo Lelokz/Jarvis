@@ -44,6 +44,7 @@ FRIDAY_ON="$(sed -n '/^\[friday\]/,/^\[/s/^ligada *= *\(true\|false\).*/\1/p' co
 # A porta do celular (porta_remota.py): só em 127.0.0.1; o `tailscale serve`
 # a leva para os aparelhos do Léo.
 porta_ligada() { pgrep -f "$PROJETO/porta_remota.py" > /dev/null; }
+REMOTO_ON="$(sed -n '/^\[remoto\]/,/^\[/s/^ligada *= *\(true\|false\).*/\1/p' config.toml | head -1)"
 # O microfone sem eco (15/11/2026): um PipeWire à parte, só com o cancelamento de eco.
 # Só com a marca sem-eco-ligado (ativado com o Léo no PC); sem ela, nada muda.
 SEM_ECO_CONF="$PROJETO/sistema/nova-sem-eco.conf"
@@ -125,7 +126,7 @@ if ! ligado; then
   nohup .venv/bin/python -u "$PROJETO/assistente.py" >> logs/assistente-terminal.log 2>&1 &
 fi
 
-if ! porta_ligada; then
+if [ "$REMOTO_ON" = "true" ] && ! porta_ligada; then
   mkdir -p logs
   nohup .venv/bin/python -u "$PROJETO/porta_remota.py" >> logs/porta-remota.log 2>&1 &
 fi

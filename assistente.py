@@ -2610,7 +2610,8 @@ def conversar(cfg: config.Config) -> int:
             ciclo.emitir_ajustes()
             # A NOVA do celular (14/11/2026): o app e o relógio com a conversa DELES, separada
             # da do PC, e trabalhando ao mesmo tempo (jarvis/lado_celular.py).
-            if ponte is not None:
+            # 13/12/2026: só com a porta remota ligada (o app foi aposentado; sem ela, ninguém fala com esta).
+            if ponte is not None and cfg.remoto.ligada:
                 from jarvis.lado_celular import LadoCelular
                 agente_cel = Agente(cfg.agente, cfg.persona.nome, whatsapp=agente.whatsapp, persona_cfg=cfg.persona)
                 agente_cel.lado, agente_cel.no_ajudante = "cel", False

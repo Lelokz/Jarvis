@@ -245,7 +245,10 @@ fila_max = 256
 # página de teste) e a ponte acima. Escuta SÓ em 127.0.0.1; quem a leva para
 # o celular é o `tailscale serve`, com HTTPS e só para os aparelhos do Léo. E
 # além disso o aparelho tem que apresentar a chave.
-ligada = true
+# 13/12/2026 (Fase 4, etapa 6): DESLIGADA a pedido do Léo, junto com o
+# Tailscale (app da NOVA, Painel do Canal e relógio aposentados; tudo vai
+# pelo WhatsApp). O código fica; para voltar: true + religar o tailscaled.
+ligada = false
 porta = 8765
 # Criada na primeira vez (0600). `porta_remota.py --endereco` mostra o link.
 chave = "~/.local/share/jarvis/remoto-chave"
