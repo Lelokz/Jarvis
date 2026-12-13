@@ -141,7 +141,9 @@ def main() -> int:
     ditos = iter([])
     lig = L.Ligacoes(Grupo(), lambda audio: next(ditos, ""), lambda p: vozes[p], porta=ponte.porta)
     pensou = []
-    lig.pensar = lambda atual, texto: pensou.append((atual["persona"], texto)) or f"resposta de {atual['persona']}"
+    L.Ligacoes.CORTADOR = L.Cortador   # barulho não é voz pro Silero: aqui, o de volume
+    lig.preparar = lambda atual: None  # sem abrir Claude de verdade no teste
+    lig.pensar = lambda atual, texto, *_: pensou.append((atual["persona"], texto)) or f"resposta de {atual['persona']}"
     lig.start()
     espera(lambda: ponte.conn is not None)
     time.sleep(0.3)

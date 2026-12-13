@@ -297,7 +297,7 @@ def main() -> int:
     disco = pasta / "cache" / receita
     disco.mkdir(parents=True, exist_ok=True)
 
-    def gerar(frase: str) -> tuple[bytes, int]:
+    def gerar(frase: str, tentativas: int | None = None) -> tuple[bytes, int]:
         chave = normalizar(frase)
         arquivo = disco / (hashlib.sha1(chave.encode()).hexdigest() + ".pcm")
         if chave in guardadas:
@@ -307,7 +307,8 @@ def main() -> int:
             guardadas[chave] = arquivo.read_bytes()
             return guardadas[chave], 24000
         melhor = None
-        for tentativa in range(max(1, a.tentativas)):
+        # 12/12/2026: a ligação pede menos tentativas (cada uma é uma voz inteira de espera).
+        for tentativa in range(max(1, min(tentativas or a.tentativas, a.tentativas))):
             torch.manual_seed(int.from_bytes(os.urandom(4), "little"))
             marca = time.monotonic()
             wav, taxa, _ = next(utils_infer.infer_batch_process(ref, ref_texto, [chave], tts.ema_model, tts.vocoder,
@@ -373,7 +374,7 @@ def main() -> int:
                     continue
                 carregar_pronuncia(pasta / "pronuncia.txt")
                 for frase in frases(str(pedido.get("texto") or "")):
-                    pcm, taxa = gerar(frase)
+                    pcm, taxa = gerar(frase, pedido.get("tentativas"))
                     con.sendall(json.dumps({"taxa": taxa, "n": len(pcm), "texto": frase}, ensure_ascii=False).encode()
                                 + b"\n" + pcm)
                 con.sendall(b'{"fim": true}\n')

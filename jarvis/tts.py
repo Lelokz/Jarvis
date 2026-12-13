@@ -526,7 +526,7 @@ class VozF5(Voz):
         estado = "servidor no ar" if self._vivo() else "SERVIDOR FORA: falando com a reserva"
         return f"{self.rotulo} (F5, {estado}); reserva {self.reserva.nome}"
 
-    def sintetizar(self, texto: str) -> Iterator[Trecho]:
+    def sintetizar(self, texto: str, tentativas: int | None = None) -> Iterator[Trecho]:
         import json
         from . import canal
 
@@ -536,7 +536,8 @@ class VozF5(Voz):
         try:
             with canal.conectar(self.caminho, timeout=2) as s:
                 s.settimeout(30)
-                s.sendall(json.dumps({"texto": texto}, ensure_ascii=False).encode() + b"\n")
+                s.sendall(json.dumps({"texto": texto, **({"tentativas": tentativas} if tentativas else {})},
+                                      ensure_ascii=False).encode() + b"\n")
                 arq = s.makefile("rb")
                 while True:
                     cab = json.loads(arq.readline() or b'{"erro": "conexao fechada"}')
