@@ -67,6 +67,8 @@ async def falso(self, atual, recebidos):
     (p / "relatorio-whats.txt").write_text("*Achei* https://youtu.be/x")
     (p / "relatorio.md").write_text("# ok")
     (p / "entregar" / "quadro-que-bateu.jpg").write_bytes(b"j")
+    (p / "trabalho").mkdir()
+    (p / "trabalho" / "video-grande.webm").write_bytes(b"v")
     await asyncio.sleep(0.5)
 inv.Investigador._investigar = falso
 r = I.comecar("acha o original desse clipe", "Clipe do Doors", [str(clipe), "/nao/existe.mp4"], "whats", "friday")
@@ -83,6 +85,7 @@ checa("com origem e persona", e.get("origem") == "whats" and e.get("persona") ==
 checa("resumo e relatório", e.get("resumo") == "Achei o original." and "youtu.be" in e.get("relatorio_whats", ""))
 checa("arquivos de entregar/", len(e.get("arquivos", [])) == 1 and e["arquivos"][0].endswith("quadro-que-bateu.jpg"))
 checa("recebido copiado", (Path(e.get("pasta", "/")) / "recebidos" / "clipe.mp4").is_file())
+checa("o rascunho (trabalho/) é apagado no fim", not (Path(e.get("pasta", "/x")) / "trabalho").exists())
 checa("livre de novo", I.atual is None and "Nenhuma" in I.como_vai())
 
 print("-- E. a ferramenta na NOVA --")

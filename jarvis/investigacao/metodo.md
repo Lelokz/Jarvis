@@ -7,6 +7,8 @@ desculpa. Você investiga como um detetive até achar, ou até não sobrar camin
 
 A pasta desta investigação é a pasta atual (`{pasta}`). Os arquivos que ele
 mandou (clipe, foto, áudio) estão em `recebidos/`. Trabalhe só dentro dela.
+Rascunho (vídeos baixados, quadros, legendas) vai em `trabalho/`: ela é APAGADA
+no fim (o HD dele vive cheio); o que importa vai pra `entregar/`.
 
 ### Como investigar
 1. **Plano primeiro.** Escreva em `plano.md`: o que exatamente ele quer, o que

@@ -159,6 +159,8 @@ class Investigador:
             "arquivos": [str(p) for p in entregar]})
         if not resultado["resumo"] and not resultado["relatorio_whats"]:
             resultado["ok"] = False
+        if resultado["ok"]:
+            shutil.rmtree(pasta / "trabalho", ignore_errors=True)   # o rascunho (o HD dele vive cheio)
         try:
             self.entregar(resultado)
         except Exception as e:  # noqa: BLE001
