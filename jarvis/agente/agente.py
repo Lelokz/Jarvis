@@ -359,6 +359,10 @@ class Agente:
         self.pausar_o_pc = None
         self.pc_ocupado = lambda: False
         self._ferramentas_vistas: set[str] = set()
+        # 13/12/2026 (fase 4): voz que não é a dele pede o "sim" por escrito no WhatsApp
+        # (jarvis/liberacao.py). (texto, persona) -> liberou? None = sem WhatsApp: só barra.
+        self.liberar_por_whats = None
+        self._liberado = False      # ele disse sim: vale até o fim deste pedido
         # Os dois cérebros (config [agente] modelo_rapido): o rápido atende; o
         # pedido pesado ele passa para o forte (ferramenta chamar_o_opus).
         self._subir = False     # o rápido pediu o Opus: ao fim do turno, troca
@@ -482,8 +486,8 @@ class Agente:
             can_use_tool=self._pode,
             # As travas da voz rodam antes de TODA ferramenta, inclusive no
             # modo auto (o can_use_tool quase nunca é chamado nele).
-            # 180 s: o "Perguntar antes" e o modo Local esperam a resposta falada aqui.
-            hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._trava_da_voz], timeout=180)]},
+            # 200 s: o "Perguntar antes", o modo Local e o sim por WhatsApp (180 s) esperam aqui.
+            hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._trava_da_voz], timeout=200)]},
             system_prompt={"type": "preset", "preset": "claude_code",
                            "append": self._instrucoes() + self._instrucoes_code()},
             mcp_servers={"jarvis": servidor},
@@ -692,6 +696,7 @@ class Agente:
         if not self.ocupado:
             self._falas = []
             self._plano_ok = False
+            self._liberado = False
         self._falas.append(texto)
         # A memória viva (09/11/2026): tudo o que o Léo fala ou digita.
         if texto:
@@ -803,6 +808,8 @@ class Agente:
     def _modelo_desejado(self) -> str:
         """O modelo que deve atender o PRÓXIMO pedido."""
         escolha = self.cerebro["modelo"]
+        if getattr(self, "pelo_whats", False) and escolha not in ("sonnet", "haiku"):
+            return SONNET       # WhatsApp: NUNCA Opus (regra do Léo, 08/12/2026); local também não
         if escolha == "local":
             return self.cfg.modelo_local
         if escolha == "auto":
@@ -1292,9 +1299,14 @@ class Agente:
         if voz is not None and voz.quem != "leo":
             o_que = travas.precisa_do_leo(str(entrada.get("tool_name") or ""),
                                           entrada.get("tool_input") or {}, self.casa / "CLAUDE.md")
+        if o_que is not None and (self._liberado or (self.liberar_por_whats is not None
+                                                    and await self._liberar(o_que))):
+            o_que = None
         if o_que is not None:
             quem = ("a fala foi curta demais para reconhecer a voz" if voz.quem == "curta"
                     else f"a voz não é a do {_dono()} (nota {voz.nota:.2f})")
+            if self.liberar_por_whats is not None:
+                quem += f", e o {_dono()} não disse sim por escrito no WhatsApp"
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
@@ -1307,13 +1319,23 @@ class Agente:
         await self._esperar_a_voz(str(entrada.get("tool_name") or ""), _id)
         return {}
 
+    async def _liberar(self, o_que: str) -> bool:
+        """Pede o sim dele por escrito no WhatsApp (até 3 min). Sim vale pro resto do pedido."""
+        pedido = " / ".join(f for f in self._falas[-3:] if f)[:300]
+        texto = (f"Uma voz que não reconheci como a tua pediu: \"{pedido}\". Pra isso eu preciso "
+                 f"{o_que}. Posso? Responde sim ou não.") if pedido else \
+                (f"Uma voz que não reconheci como a tua quer que eu possa {o_que}. Posso? Responde sim ou não.")
+        ok = await asyncio.to_thread(self.liberar_por_whats, texto, self.persona)
+        self._liberado = self._liberado or bool(ok)
+        return bool(ok)
+
     async def _esperar_a_voz(self, nome: str, id_ferramenta: str | None) -> None:
         """Fala antes de fazer (14/11/2026): o Léo pediu "abre o VS Code" e ela abria e SÓ
         DEPOIS dizia "vou abrir" (a frase e o clique saem juntos do Claude; a voz leva uns
         segundos pra ficar pronta). Antes de uma ação que se vê, espera a voz da frase de
         antes COMEÇAR a tocar (não terminar). Teto de ESPERA_DA_VOZ_S: nunca trava."""
-        if nome in SEM_ESPERA_DA_VOZ:
-            return
+        if nome in SEM_ESPERA_DA_VOZ or getattr(self, "na_ligacao", False):
+            return      # na ligação a voz é a da ligação (não passa pela fila deste agente)
         from jarvis import ajudante as _aj
         fim = time.monotonic() + ESPERA_DA_VOZ_S
         # 1. O texto que veio antes desta ferramenta já virou fala? (o porteiro pode chegar
@@ -1366,6 +1388,10 @@ class Agente:
         from jarvis.nucleo import desbloqueio, tela
         if not tela.bloqueada():
             return "A tela já está desbloqueada."
+        if self.liberar_por_whats is not None:
+            # 13/12/2026 (fase 4, regra dele): a trava da voz já conferiu (escrito do número
+            # dele, a voz dele, ou o sim dele por escrito). Sem app: desbloqueia direto.
+            return "Desbloqueado." if tela.desbloquear() else "Não consegui desbloquear a tela."
         pedido = desbloqueio.criar()
         # O aviso é só pelo app do Jarvis (notificação e "Desbloquear o PC?").
         # Nada de WhatsApp: o Léo não pediu (23/10/2026).

@@ -1,9 +1,11 @@
 """A tela de bloqueio do PC: saber se está bloqueada, bloquear e desbloquear.
 
 Desbloquear não precisa da senha: a sessão é do próprio usuário, e o Linux
-deixa ele mesmo destravar. Por isso o Jarvis NUNCA chama `desbloquear()`
-direto de um pedido falado: só pelo `desbloqueio.py`, depois do Sim no
-celular (decisão do Léo, 23/10/2026: a voz pode ser imitada ou gravada).
+deixa ele mesmo destravar. Até 12/12/2026 só pelo `desbloqueio.py`, depois do
+Sim no app (23/10/2026: a voz pode ser imitada ou gravada). Desde 13/12/2026
+(fase 4, decisão do Léo): mensagem escrita do número dele ou a voz reconhecida
+como dele desbloqueiam direto; outra voz, só com o sim dele por escrito no
+WhatsApp (jarvis/liberacao.py).
 
 No Windows: bloquear e saber se está bloqueada, sim; desbloquear, não (lá só
 com a senha, o Windows não deixa programa nenhum destravar).
@@ -79,7 +81,7 @@ def bloquear() -> None:
 
 
 def desbloquear() -> bool:
-    """Só pelo desbloqueio.py (o Sim no celular). True se destravou."""
+    """Só depois das travas (ver o topo). True se destravou."""
     if WINDOWS:
         return False
     sessao = _sessao()

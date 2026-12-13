@@ -47,6 +47,10 @@ class Audios:
         self._transcrever = transcrever
         self._trava = threading.Lock()  # o grupo e o puxador do histórico usam ao mesmo tempo
         self._adiados: dict[str, float] = {}  # id -> quando tentar de novo
+        # 13/12/2026 (fase 4): de quem é a voz (quem_fala.QuemFala.so_o_dono), pros áudios
+        # do Léo no privado da NOVA: a voz dele libera direto, outra pede o sim por escrito.
+        self.reconhecer: Callable[[np.ndarray], object] | None = None
+        self.vozes: dict[str, object] = {}    # id -> Voz (só na memória, os últimos)
 
     # -- o arquivo de cada grupo -------------------------------------------------
 
@@ -116,7 +120,9 @@ class Audios:
             self._guardar(jid, id_msg, NAO_BAIXOU)
             return NAO_BAIXOU
         try:
-            texto = (self._transcrever(decodificar(caminho)) or "").strip() or "(sem fala)"
+            som = decodificar(caminho)
+            self._voz(id_msg, som)
+            texto = (self._transcrever(som) or "").strip() or "(sem fala)"
         except (subprocess.SubprocessError, OSError, ValueError):
             texto = NAO_BAIXOU
         finally:
@@ -126,6 +132,16 @@ class Audios:
                 pass
         self._guardar(jid, id_msg, texto)
         return texto
+
+    def _voz(self, id_msg: str, som: np.ndarray) -> None:
+        if self.reconhecer is None:
+            return
+        try:
+            self.vozes[id_msg] = self.reconhecer(som[: 60 * 16000])
+        except Exception:
+            return
+        while len(self.vozes) > 200:
+            self.vozes.pop(next(iter(self.vozes)))
 
     def pendentes(self, jid: str) -> list[str]:
         """Os áudios do grupo que ainda não viraram texto, o mais novo primeiro."""

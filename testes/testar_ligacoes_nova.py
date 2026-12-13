@@ -33,6 +33,7 @@ from jarvis.grupo import familia, ligacao as L, privado as pv  # noqa: E402
 ok = falhou = 0
 G = "111@g.us"
 ANA = "5548988887777"
+LEO = "5548911112222"
 
 
 def checa(nome, cond, detalhe=""):
@@ -116,7 +117,7 @@ def main() -> int:
 
     class Lista:
         def pode(self, tel):
-            return tel == ANA
+            return tel in (ANA, LEO)
 
     class Grupo:   # o pedaço do GrupoFamilia que as ligações usam
         _lista = Lista()
@@ -197,6 +198,49 @@ def main() -> int:
     pcm = (np.ones(48000, "<i2") * 1000).tobytes()        # 1 s, 24 kHz estéreo
     saida = L.para_pcm16k(pcm, 24000, 2)
     checa("1 s de 24 kHz estéreo vira 1 s de 16 kHz mono", len(saida) == 16000 * 2, len(saida))
+
+    print("-- G. a ligação do Léo: quem ele chamar fica até o fim, voz conferida --")
+    from jarvis.lado_whats import LigacaoDoDono
+    from jarvis.quem_fala import Voz
+    ponte.evento(ev="fim", id="C4", motivo="desligou")
+    espera(lambda: lig.atual is None)
+
+    class Zap:
+        def e_o_dono(self, j):
+            return j.startswith(LEO)
+    lig.nova = Zap()
+
+    class AgFalso:
+        voz, _liberado, _falas = None, True, []
+    feitos = []
+    vozes_seq = iter([Voz("leo", 0.6, 3.0), Voz("leo", 0.6, 3.0), Voz("outra", 0.1, 3.0)])
+    lig.do_dono = LigacaoDoDono(lambda: feitos.append(AgFalso()) or feitos[-1], lambda fala: next(vozes_seq))
+    pensou.clear()
+    ditos = iter(["oi", "Friday, tudo bem?", "Jarvis, me ajuda", "abre o navegador"])
+    lig.transcrever = lambda audio: next(ditos, "")
+    ponte.evento(ev="chamada", id="C5", de="", tel=LEO, grupo="")
+    checa("o Léo liga: atende", espera(lambda: {"cmd": "atender", "id": "C5"} in ponte.cmds), ponte.cmds)
+    checa("e sabe que é o dono", espera(lambda: lig.atual is not None and lig.atual.get("dono")), lig.atual)
+    ponte.fala()
+    time.sleep(1.0)
+    checa("ela não fala primeiro (sem nome: nada)", pensou == [], pensou)
+    ponte.fala()
+    checa("chamou a Friday: ela", espera(lambda: pensou[-1:] == [("friday", "Friday, tudo bem?")]), pensou)
+    lig.falando_ate = 0.0
+    ponte.fala()
+    checa("chamou o Jarvis: CONTINUA a Friday", espera(lambda: pensou[-1:] == [("friday", "Jarvis, me ajuda")]), pensou)
+    lig.falando_ate = 0.0
+    ponte.fala()
+    checa("sem nome muito depois: ainda a Friday (fica aberta)",
+          espera(lambda: pensou[-1:] == [("friday", "abre o navegador")]), pensou)
+    ag = lig.atual["agentes"]["friday"]
+    checa("a voz da última fala vai pras travas (outra) e o sim de antes cai",
+          ag.voz.quem == "outra" and ag._liberado is False and ag._falas == ["abre o navegador"], vars(ag))
+    checa("a etiqueta conta de quem é a voz", "OUTRA" in LigacaoDoDono.etiqueta(lig.atual), LigacaoDoDono.etiqueta(lig.atual))
+    checa("só um agente (o Jarvis nunca entrou)", list(lig.atual["agentes"]) == ["friday"], list(lig.atual["agentes"]))
+    ponte.evento(ev="fim", id="C5", motivo="desligou")
+    time.sleep(0.5)
+    checa("ligação do Léo: sem resumo no privado", not (pv.pasta(LEO) / pv.RESUMOS).exists())
 
     print(f"\n{ok} passaram, {falhou} falharam")
     return 1 if falhou else 0

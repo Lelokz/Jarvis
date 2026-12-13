@@ -10,6 +10,9 @@ som; aqui a NOVA decide e conversa:
   depois a conversa fica aberta com ele por um tempo, e chamar o outro troca.
 - Fala com a voz de cada um; se a pessoa fala por cima, ela para.
 - Ligação de uma pessoa: no fim, um resumo vai pros resumos do privado.
+- Ligação do próprio Léo (13/12/2026, fase 4): quem ele chamar primeiro fica a ligação
+  INTEIRA (chamar o outro não troca) e é a NOVA completa (jarvis/lado_whats.py,
+  LigacaoDoDono); cada fala tem a voz conferida (a dele libera, outra pede o sim por escrito).
 
 Som: PCM s16le 16 kHz mono nos dois sentidos (o que a meowcaller usa).
 """
@@ -220,6 +223,7 @@ class Ligacoes(threading.Thread):
         self.falando_ate = 0.0
         self._interromper = threading.Event()
         self._trava_cerebros = threading.Lock()
+        self.do_dono = None                  # LigacaoDoDono: a ligação do Léo = a NOVA completa
 
     # -- a porta da ponte -------------------------------------------------------
 
@@ -279,7 +283,10 @@ class Ligacoes(threading.Thread):
             atende, chave, nome = self.pode_atender(ev)
             if not atende:
                 return   # deixa tocar: quem não está na lista não é atendido (sem recusar na cara)
-            self.atual = {"id": ev["id"], "grupo": bool(ev.get("grupo")), "chave": chave, "nome": nome,
+            jid = ev.get("grupo") or f"{chave}@s.whatsapp.net"
+            dono = (not ev.get("grupo") and self.do_dono is not None
+                    and any(self.nova.e_o_dono(j) for j in (jid, str(ev.get("de") or "")) if j))
+            self.atual = {"id": ev["id"], "grupo": bool(ev.get("grupo")), "chave": chave, "nome": nome, "dono": dono,
                           "jid": ev.get("grupo") or f"{chave}@s.whatsapp.net", "persona": None,
                           "aberta_ate": 0.0, "conversa": [], "inicio": time.time(),
                           "cortador": self._cortador(), "por_cima_s": 0.0, "cerebros": {}}
@@ -336,7 +343,14 @@ class Ligacoes(threading.Thread):
                 continue
             atual["conversa"].append((dt.datetime.now(), texto))
             chamados = familia.chamou(texto)
-            if chamados:
+            if atual.get("dono"):
+                # A ligação do Léo: quem ele chamar primeiro fica até o fim (chamar o outro não troca).
+                if not atual["persona"]:
+                    if not chamados:
+                        continue
+                    atual["persona"] = chamados[0]
+                self.do_dono.ouviu(atual, atual["persona"], fala, texto)
+            elif chamados:
                 atual["persona"] = chamados[0]
             elif not atual["persona"] or time.time() > atual["aberta_ate"]:
                 continue   # entrou calada: só fala quem for chamado pelo nome
@@ -408,6 +422,8 @@ class Ligacoes(threading.Thread):
             return cerebro
 
     def _opcoes(self, atual: dict, persona: str):
+        if atual.get("dono") and self.do_dono is not None:
+            return self.do_dono.opcoes(atual, persona)
         nome = familia.NOMES[persona]
         outra = next(p for p in familia.PREFIXOS if p != persona)
         dono = self.grupo._dono()
@@ -487,7 +503,8 @@ class Ligacoes(threading.Thread):
         cerebro.visto = len(atual["conversa"])
         agora = dt.datetime.now().astimezone()
         antes = "\n".join(f"[{q:%H:%M:%S}] {t}" for q, t in novas[:-1][-20:])
-        pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M}.\n"
+        quem = self.do_dono.etiqueta(atual) if atual.get("dono") and self.do_dono is not None else ""
+        pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M}{quem}.\n"
                   + (f"Dito na ligação desde a sua última fala:\n{antes}\n" if antes else "")
                   + f"Acabaram de dizer: «{texto}». Responda falando, do seu jeito.")
         return cerebro.responder(pedido, por_frase or (lambda _f: None), self._interromper).strip()
@@ -496,7 +513,7 @@ class Ligacoes(threading.Thread):
 
     def _depois(self, atual: dict) -> None:
         """Ligação de uma pessoa: o resumo vai pros resumos do privado dela."""
-        if atual["grupo"] or not atual["conversa"]:
+        if atual["grupo"] or atual.get("dono") or not atual["conversa"]:
             return
         msgs = [familia.Msg("ligação", t, q) for q, t in atual["conversa"]]
         try:

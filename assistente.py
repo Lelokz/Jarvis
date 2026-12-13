@@ -2609,17 +2609,41 @@ def conversar(cfg: config.Config) -> int:
                 # As ligações (14/11/2026): só no número próprio da NOVA (a ponte dela atende).
                 if agente.whatsapp.nova is not None:
                     from jarvis.grupo.ligacao import Ligacoes
-                    Ligacoes(grupo, transcritor.transcrever_mensagem,
-                             lambda p: voz_friday if p == "friday" and voz_friday else voz).start()
+                    ligacoes = Ligacoes(grupo, transcritor.transcrever_mensagem,
+                                        lambda p: voz_friday if p == "friday" and voz_friday else voz)
+                    ligacoes.start()
                     # 12/12/2026 (fase 4): o Léo no privado dela = a NOVA completa, sempre no Sonnet.
                     from dataclasses import replace as _trocar
-                    from jarvis.lado_whats import LadoWhats
-                    agente_whats = Agente(_trocar(cfg.agente, modelo="claude-sonnet-5-5", modelo_rapido=""),
-                                          cfg.persona.nome, whatsapp=agente.whatsapp, persona_cfg=cfg.persona)
-                    agente_whats.lado, agente_whats.no_ajudante, agente_whats.pelo_whats = "cel", False, True
-                    agente_whats.cor_friday = agente.cor_friday
-                    agente_whats.pc_ocupado = lambda: agente.ocupado
-                    grupo.para_o_dono = LadoWhats(agente_whats, grupo).atender
+                    from jarvis.lado_whats import LadoWhats, LigacaoDoDono
+                    from jarvis.liberacao import Liberacao
+
+                    def _nova_do_whats():
+                        a = Agente(_trocar(cfg.agente, modelo="claude-sonnet-5-5", modelo_rapido=""),
+                                   cfg.persona.nome, whatsapp=agente.whatsapp, persona_cfg=cfg.persona)
+                        a.lado, a.no_ajudante, a.pelo_whats = "cel", False, True
+                        a.cor_friday = agente.cor_friday
+                        a.pc_ocupado = lambda: agente.ocupado
+                        return a
+                    agente_whats = _nova_do_whats()
+                    lado_whats = LadoWhats(agente_whats, grupo)
+                    # 13/12/2026 (regra dele): voz que não é a dele pede o sim por escrito no WhatsApp,
+                    # na voz do PC, no áudio e na ligação (escrito do número dele: direto).
+                    liberacao = Liberacao(lado_whats.mandar_liberacao)
+                    lado_whats.liberacao = liberacao
+                    agente_whats.liberar_por_whats = agente.liberar_por_whats = liberacao.pedir
+                    reconhecer = None
+                    if ciclo.quem_fala is not None:
+                        reconhecer = ciclo.quem_fala.so_o_dono
+                        if grupo._audios is not None:
+                            grupo._audios.reconhecer = reconhecer
+
+                    def _nova_da_ligacao():
+                        a = _nova_do_whats()
+                        a.liberar_por_whats = liberacao.pedir
+                        a.saidas = agente_whats.saidas     # o que ela mostrar vai pro WhatsApp dele
+                        return a
+                    ligacoes.do_dono = LigacaoDoDono(_nova_da_ligacao, reconhecer)
+                    grupo.para_o_dono = lado_whats.atender
                     threading.Thread(target=agente_whats.iniciar, daemon=True, name="nova-whats").start()
             proximo_whats = time.monotonic() + cfg.whatsapp.intervalo_s
             proximo_desligar = 0.0

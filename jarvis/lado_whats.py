@@ -7,6 +7,10 @@ da do PC), sempre no Sonnet ("de jeito nenhum" Opus no WhatsApp, 08/12/2026).
 
 O que ela diz volta como mensagem no privado dele (ou em áudio, se ele mandou áudio); pergunta
 dela (AskUserQuestion) vai como mensagem, e a próxima mensagem dele é a resposta.
+
+Liberação (13/12/2026, regra dele): escrito do número dele = faz direto (voz None). Só áudio: a
+voz é conferida (jarvis/grupo/audios.py); a dele faz direto, outra pede o sim por escrito
+(jarvis/liberacao.py), que também é respondido aqui.
 """
 from __future__ import annotations
 
@@ -17,8 +21,9 @@ LADO = "whats"
 
 
 class LadoWhats:
-    def __init__(self, agente, grupo) -> None:
+    def __init__(self, agente, grupo, liberacao=None) -> None:
         self.agente = agente
+        self.liberacao = liberacao    # o sim por escrito que alguém está esperando
         self.grupo = grupo            # o GrupoFamilia do número dela: manda, grava a voz, baixa
         self.jid = ""                 # o privado dele (onde a resposta vai)
         self.persona = "friday"
@@ -31,6 +36,9 @@ class LadoWhats:
 
     def atender(self, jid: str, persona: str, msgs: list) -> None:
         """As mensagens novas dele no privado da NOVA (já com o áudio em texto)."""
+        escritas = " ".join(m.texto for m in msgs if m.midia != "audio" and m.texto)
+        if escritas and self.liberacao is not None and self.liberacao.resposta(escritas):
+            return      # era o sim/não de uma liberação
         textos, anexos = [], []
         for m in msgs:
             if m.midia == "image" and m.id:
@@ -46,6 +54,7 @@ class LadoWhats:
             return
         self.jid, self.persona = jid, persona
         self.em_audio = any(m.midia == "audio" for m in msgs)
+        voz = self._voz(msgs)
         contexto = ""
         if anexos:
             contexto = ("[Fotos que ele mandou, já no PC (abra com o Read): " + ", ".join(anexos) + "]")
@@ -53,10 +62,43 @@ class LadoWhats:
         self.grupo.whatsapp.digitando(jid)
         if self._pergunta is not None:
             saida, self._pergunta = self._pergunta, None
-            self.agente.responder(saida, texto)
+            self.agente.responder(saida, texto, voz=voz)
             return
         self.agente.persona = persona
-        self.agente.pedir(texto, "whatsapp", contexto)
+        self.agente.pedir(texto, "whatsapp", contexto, voz=voz)
+
+    def _voz(self, msgs: list):
+        """Escreveu (do número dele): None, vale como ele. Só áudio: a voz menos parecida com a
+        dele (sem reconhecimento ligado: None, como no PC; sem a nota desse áudio: outra)."""
+        if any(m.midia != "audio" and m.texto.strip() for m in msgs):
+            return None
+        audios = getattr(self.grupo, "_audios", None)
+        if audios is None or audios.reconhecer is None:
+            return None
+        from jarvis.quem_fala import Voz
+        vozes = [audios.vozes.get(m.id) or Voz("outra", 0.0, 0.0) for m in msgs if m.midia == "audio"]
+        if not vozes:
+            return None
+        return next((v for v in vozes if v.quem != "leo"), vozes[0])
+
+    def _jid_do_dono(self) -> str:
+        dono = getattr(self.grupo.whatsapp, "dono", None)
+        try:
+            numero = (dono.meu_jid() if dono is not None else "").split("@")[0].split(":")[0]
+        except Exception:
+            return ""
+        return f"{numero}@s.whatsapp.net" if numero else ""
+
+    def mandar_liberacao(self, texto: str, persona: str) -> bool:
+        """A pergunta da liberação, escrita, no privado dele (do número da NOVA)."""
+        jid = self.jid or self._jid_do_dono()
+        if not jid:
+            return False
+        from jarvis.grupo import quebra
+        ok = True
+        for parte in quebra.mensagens(texto):
+            ok = self.grupo._enviar(jid, persona, self.grupo._com_nome(jid, persona, parte))[0] and ok
+        return ok
 
     # -- o que sai dela --------------------------------------------------------------
 
@@ -72,6 +114,8 @@ class LadoWhats:
                 print(f"  whatsapp (dono): a resposta falhou ({e.__class__.__name__}: {e})", flush=True)
 
     def _saida(self, s) -> None:
+        if not self.jid:
+            self.jid = self._jid_do_dono()     # a ligação dele mostrou algo antes de ele escrever
         if not self.jid:
             return
         if s.tipo == "atividade":
@@ -102,3 +146,72 @@ class LadoWhats:
         from jarvis.grupo import quebra
         for parte in quebra.mensagens(texto):
             self.grupo._enviar(self.jid, self.persona, self.grupo._com_nome(self.jid, self.persona, parte))
+
+
+class LigacaoDoDono:
+    """A ligação do Léo pro número da NOVA (13/12/2026): a NOVA completa, como no PC, sempre no
+    Sonnet. Um `Agente` por persona da ligação (só pras ferramentas e travas dele: quem conversa é
+    o Cerebro da ligação, que fala frase por frase). O que ela mostrar vai como mensagem pro
+    WhatsApp dele (a fila do LadoWhats)."""
+
+    def __init__(self, fabricar, reconhecer=None) -> None:
+        self._fabricar = fabricar          # () -> Agente (Sonnet, lado cel, pelo_whats, liberação)
+        self._reconhecer = reconhecer      # áudio 16 kHz -> Voz (None: sem reconhecimento, vale como ele)
+
+    def _agente(self, atual: dict, persona: str):
+        agentes = atual.setdefault("agentes", {})
+        if persona not in agentes:
+            ag = self._fabricar()
+            ag.persona, ag.na_ligacao = persona, True
+            agentes[persona] = ag
+        return agentes[persona]
+
+    def opcoes(self, atual: dict, persona: str):
+        import dataclasses
+        from jarvis.grupo import familia
+        ag = self._agente(atual, persona)
+        o = ag._opcoes(None)
+        nome, dono = familia.NOMES[persona], ag_dono()
+        sistema = (o.system_prompt.get("append", "") +
+                   f"\n\n## AGORA: ligação de WhatsApp com o {dono}\n"
+                   f"Ele ligou pro número da NOVA e chamou você: você é {nome} a ligação inteira, mesmo que ele "
+                   f"fale ou chame o outro nome. Você é a NOVA completa, com tudo o que faz no PC.\n"
+                   "- Tudo o que você escrever é FALADO na hora, frase por frase: no máximo três frases curtas, "
+                   "sem lista, link, emoji ou markdown. O que for pra ele LER (lista, link, código, tabela) vai "
+                   "pela mostrar, que chega como mensagem no WhatsApp dele. Nada de palco.\n"
+                   "- Antes de pesquisar ou de algo que demora, uma frase curtinha dizendo que vai fazer (ela é "
+                   "falada enquanto você trabalha, pra linha não ficar muda).\n"
+                   "- Fale só da conversa: nunca de transcrição, ferramenta, sistema ou do que veio escrito no "
+                   "resultado de uma pesquisa.\n"
+                   "- O que ele diz pode chegar com palavra errada. Se não deu pra entender, pergunte de novo, "
+                   "curto, como no telefone. Nunca use AskUserQuestion: pergunte falando.\n"
+                   "- Cada fala chega marcada com de quem é a voz. Se não for a dele e o pedido precisar de algo "
+                   "que só ele pode, diga numa frase que vai pedir pra ele liberar por escrito no WhatsApp.")
+        return dataclasses.replace(o, system_prompt={"type": "preset", "preset": "claude_code", "append": sistema},
+                                   effort="low", disallowed_tools=["AskUserQuestion"])
+
+    def ouviu(self, atual: dict, persona: str, fala, texto: str) -> None:
+        """Cada fala dele: de quem é a voz (as travas olham), e o sim de antes não vale mais."""
+        voz = None
+        if self._reconhecer is not None and fala is not None:
+            try:
+                voz = self._reconhecer(fala)
+            except Exception:
+                from jarvis.quem_fala import Voz
+                voz = Voz("outra", 0.0, 0.0)
+        atual["voz"] = voz
+        ag = self._agente(atual, persona)
+        ag.voz, ag._liberado, ag._falas = voz, False, [texto]
+
+    @staticmethod
+    def etiqueta(atual: dict) -> str:
+        voz = atual.get("voz")
+        if voz is None:
+            return ""
+        from jarvis.agente.agente import etiqueta_da_voz
+        return ", " + etiqueta_da_voz(voz)
+
+
+def ag_dono() -> str:
+    from jarvis.agente.agente import _dono
+    return _dono()
