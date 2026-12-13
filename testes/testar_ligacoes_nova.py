@@ -238,6 +238,11 @@ def main() -> int:
           ag.voz.quem == "outra" and ag._liberado is False and ag._falas == ["abre o navegador"], vars(ag))
     checa("a etiqueta conta de quem é a voz", "OUTRA" in LigacaoDoDono.etiqueta(lig.atual), LigacaoDoDono.etiqueta(lig.atual))
     checa("só um agente (o Jarvis nunca entrou)", list(lig.atual["agentes"]) == ["friday"], list(lig.atual["agentes"]))
+    from claude_agent_sdk import ClaudeAgentOptions
+    AgFalso._opcoes = lambda self, _m: ClaudeAgentOptions(system_prompt={"type": "preset", "preset": "claude_code", "append": "base"})
+    _p = LigacaoDoDono(AgFalso).opcoes({}, "friday").system_prompt["append"]
+    checa("ligação dele = Modo Voz: no PC é pelo cursor, nunca por comando",
+          "Modo Voz" in _p and "TEU cursor" in _p and "nunca por comando" in _p, _p[-400:])
     ponte.evento(ev="fim", id="C5", motivo="desligou")
     time.sleep(0.5)
     checa("ligação do Léo: sem resumo no privado", not (pv.pasta(LEO) / pv.RESUMOS).exists())
