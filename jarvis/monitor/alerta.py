@@ -11,11 +11,13 @@ O que avisa (o uso alto sozinho não: jogo é para usar a placa a 100 %):
   dizendo o programa que mais está comendo;
 - disco cheio: passou de 95 % (e de novo se passar de 98 %).
 A mesma coisa não repete antes de 30 min; o disco só volta a avisar depois de
-descer de 93 %.
+descer de 93 %. Esse "já avisei" do disco fica gravado num arquivo (13/12/2026):
+religar a NOVA não repete o aviso (ele achava chato toda vez que ligava).
 """
 
 from __future__ import annotations
 
+import json
 import queue
 import threading
 import time
@@ -33,6 +35,7 @@ GPU_QUENTE, CPU_QUENTE = 85, 90
 RAM_POUCA = 1.0          # GB disponíveis
 DISCO = (95, 98)         # % que avisam
 DISCO_REARMA = 93
+ESTADO_DISCO = Path.home() / ".local/share/jarvis/disco-avisado.json"
 FIM_DO_JOGO = 30         # segundos sem o jogo até sair do modo jogo (reabrir não pisca)
 
 
@@ -94,12 +97,26 @@ class Vigia(threading.Thread):
         self._monitor = Monitor()
         self._desde: dict[str, float] = {}        # há quanto tempo a condição está ligada
         self._avisado: dict[str, float] = {}      # quando avisou por último
-        self._disco_nivel: dict[str, int] = {}    # 0, 95 ou 98 já avisados por disco
+        self._disco_arq = ESTADO_DISCO
+        self._disco_nivel: dict[str, int] = self._ler_disco()   # 0, 95 ou 98 já avisados por disco
         # O modo jogo: o nome do jogo aberto (None = não está jogando). O aviso de
         # disco cheio espera o jogo fechar; os de calor e RAM não (é jogando que importam).
         self.jogo: str | None = None
         self._jogo_visto = 0.0
         self._disco_guardado: list[str] = []
+
+    def _ler_disco(self) -> dict[str, int]:
+        try:
+            return {str(k): int(v) for k, v in json.loads(self._disco_arq.read_text()).items()}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _gravar_disco(self) -> None:
+        try:
+            self._disco_arq.parent.mkdir(parents=True, exist_ok=True)
+            self._disco_arq.write_text(json.dumps(self._disco_nivel))
+        except OSError:
+            pass
 
     def pegar(self) -> str | None:
         try:
@@ -162,11 +179,14 @@ class Vigia(threading.Thread):
             ponto, pct = k["ponto"], k["pct"]
             ja = self._disco_nivel.get(ponto, 0)
             if pct < DISCO_REARMA:
-                self._disco_nivel[ponto] = 0
+                if ja:
+                    self._disco_nivel[ponto] = 0
+                    self._gravar_disco()
                 continue
             passou = max((n for n in DISCO if pct >= n), default=0)
             if passou > ja:
                 self._disco_nivel[ponto] = passou
+                self._gravar_disco()
                 nome = "O SSD" if k["tipo"] == "SSD" else "O HD"
                 if k["titulo"] not in ("SSD", "HD"):
                     nome = "O " + k["titulo"]
