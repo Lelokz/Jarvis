@@ -2353,6 +2353,7 @@ def _montar(cfg: config.Config):
     from jarvis.investigacao.investigador import Investigador
     investigacoes_prontas: _fila_mod.Queue = _fila_mod.Queue()
     investigador = Investigador(agente.binario, investigacoes_prontas.put)
+    investigador.prontas = investigacoes_prontas     # o laço de conversar() entrega daqui
     agente.investigador = investigador
 
     # O Claude Code sobe AQUI, e não no primeiro pedido: o "pronto" tem que
@@ -2678,7 +2679,7 @@ def conversar(cfg: config.Config) -> int:
                         a = Agente(_trocar(cfg.agente, modelo="claude-sonnet-5-5", modelo_rapido=""),
                                    cfg.persona.nome, whatsapp=agente.whatsapp, persona_cfg=cfg.persona)
                         a.lado, a.no_ajudante, a.pelo_whats = "cel", False, True
-                        a.investigador = investigador     # o trabalho no Opus; a conversa segue no Sonnet
+                        a.investigador = agente.investigador     # o trabalho no Opus; a conversa segue no Sonnet
                         a.cor_friday = agente.cor_friday
                         a.pc_ocupado = lambda: agente.ocupado
                         return a
@@ -2779,8 +2780,9 @@ def conversar(cfg: config.Config) -> int:
                             print(f"  avisos no WhatsApp: {e}", flush=True)
                     # O Modo Investigação terminou: pelo WhatsApp se foi pedido lá ou ele está longe;
                     # senão ela conta no PC.
-                    while not investigacoes_prontas.empty():
-                        r = investigacoes_prontas.get_nowait()
+                    prontas = agente.investigador.prontas if agente.investigador is not None else None
+                    while prontas is not None and not prontas.empty():
+                        r = prontas.get_nowait()
                         lado = getattr(ciclo, "lado_whats", None)
                         if lado is not None and (r.get("origem") == "whats" or ciclo.longe()):
                             lado.investigacao_pronta(r)
