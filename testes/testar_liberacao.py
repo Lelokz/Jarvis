@@ -175,6 +175,21 @@ def main() -> int:
     a.pedir("oi", "whatsapp", voz=None)
     checa("escrito (voz None): passa sem perguntar", trava(trancado) == {} and len(perguntas) == 2)
 
+    print("-- C2. mensagem/áudio = por dentro; ligação = pela tela --")
+    a.ocupado = False
+    a.pedir("abre uma guia", "whatsapp", voz=LEO)
+    negou = lambda r: r.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+    abrir = {"tool_name": "Bash", "tool_input": {"command": "xdg-open https://youtube.com"}}
+    cursor = {"tool_name": "mcp__jarvis__tela_fazer", "tool_input": {}}
+    olhar = {"tool_name": "mcp__jarvis__tela_olhar", "tool_input": {}}
+    checa("pelo WhatsApp: abrir por comando PASSA", not negou(trava(abrir)), trava(abrir))
+    checa("pelo WhatsApp: o cursor na tela é barrado", negou(trava(cursor)), trava(cursor))
+    checa("pelo WhatsApp: olhar a tela pode", not negou(trava(olhar)))
+    a.na_ligacao = True
+    checa("na ligação: abrir por comando é barrado (é pela tela)", negou(trava(abrir)), trava(abrir))
+    checa("na ligação: o cursor pode", not negou(trava(cursor)), trava(cursor))
+    a.na_ligacao = False
+
     print("-- D. desbloquear sem o app --")
     from jarvis.nucleo import tela
     antes = (tela.bloqueada, tela.desbloquear)

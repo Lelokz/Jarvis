@@ -728,8 +728,9 @@ class Agente:
                      "do PC): a sua resposta final vira mensagem de WhatsApp pra ele (ou áudio, se ele mandou "
                      "áudio): curta, como conversa, sem títulos. O que for pra ele ler com calma (lista, tabela, "
                      "código) vai pela mostrar, que também chega como mensagem; nada de palco. Se ele pedir algo "
-                     "NO PC, você faz com tela_olhar/tela_fazer e o teu cursor, igual no PC; nada de comando pra "
-                     "abrir coisa")
+                     "NO PC, você faz POR DENTRO, com comandos no terminal (abrir programa, site, guia, música), "
+                     "sem depender da tela dele: nada de tela_fazer nem do teu cursor (decisão dele, 13/12/2026; "
+                     "só na LIGAÇÃO é pela tela). tela_olhar só pra ver algo que ele perguntou da tela")
         elif self.lado == "cel":
             modo += (", PELO CELULAR (o app: esta conversa é só do celular, separada da do PC): o que "
                      "for pra ele VER vai pela mostrar (aparece no app); nada de palco (ele pode estar longe "
@@ -1274,7 +1275,15 @@ class Agente:
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
                 "permissionDecisionReason": "Use a ferramenta whatsapp_mandar (ela manda arquivo "
                                             "também, no campo `arquivo`), nunca a ponte direto."}}
-        if terminal and (self.no_ajudante or self.lado == "cel") and _ABRE_COISA.search(comando):
+        # 13/12/2026 (regra dele): mensagem/áudio no WhatsApp = por dentro, com comandos; só a
+        # ligação (e o PC no Modo Voz) é pela tela, com o cursor.
+        so_whats = self.lado == "cel" and getattr(self, "pelo_whats", False) and not getattr(self, "na_ligacao", False)
+        if so_whats and str(entrada.get("tool_name") or "").endswith("tela_fazer"):
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "Pelo WhatsApp (mensagem ou áudio) você não mexe na tela dele: "
+                                            "faça por dentro, com comandos no terminal."}}
+        if terminal and (self.no_ajudante or (self.lado == "cel" and not so_whats)) and _ABRE_COISA.search(comando):
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
                 "permissionDecisionReason": "Modo Voz ligado: o Léo quer VER você fazer. Abra pela "
