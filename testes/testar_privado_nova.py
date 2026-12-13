@@ -118,6 +118,22 @@ def main() -> int:
     g._voltas_do_privado()
     checa("ninguém responde", len(atendidos) == antes, atendidos[antes:])
 
+    print("-- P3b. o próprio Léo escreve pra ela: vai pra NOVA completa (12/12, fase 4) --")
+    pro_dono = []
+    g.para_o_dono = lambda jid, persona, msgs: pro_dono.append((jid, persona, [m.texto for m in msgs]))
+    antes = len(atendidos)
+    chega(f"{LEO}@s.whatsapp.net", LEO, "Friday, manda pro Pedro que eu chego 19h", 4.5)
+    g._voltas_do_privado()
+    checa("vai pra NOVA completa, não pra persona do privado",
+          pro_dono == [(f"{LEO}@s.whatsapp.net", "friday", ["Friday, manda pro Pedro que eu chego 19h"])]
+          and len(atendidos) == antes, (pro_dono, atendidos[antes:]))
+    chega(f"{ANA_LID}@lid", ANA_LID, "e aí?", 4.6)
+    g._voltas_do_privado()
+    checa("a Ana continua com a persona do privado", len(pro_dono) == 1 and len(atendidos) == antes + 1,
+          (pro_dono, atendidos[antes:]))
+    atendidos.pop()
+    g.para_o_dono = None
+
     print("-- P4. sem número: avisa o Léo uma vez e espera --")
     chega(f"{X_LID}@lid", X_LID, "oi", 5)
     g._voltas_do_privado()

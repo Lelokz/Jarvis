@@ -2611,6 +2611,16 @@ def conversar(cfg: config.Config) -> int:
                     from jarvis.grupo.ligacao import Ligacoes
                     Ligacoes(grupo, transcritor.transcrever_mensagem,
                              lambda p: voz_friday if p == "friday" and voz_friday else voz).start()
+                    # 12/12/2026 (fase 4): o Léo no privado dela = a NOVA completa, sempre no Sonnet.
+                    from dataclasses import replace as _trocar
+                    from jarvis.lado_whats import LadoWhats
+                    agente_whats = Agente(_trocar(cfg.agente, modelo="claude-sonnet-5-5", modelo_rapido=""),
+                                          cfg.persona.nome, whatsapp=agente.whatsapp, persona_cfg=cfg.persona)
+                    agente_whats.lado, agente_whats.no_ajudante, agente_whats.pelo_whats = "cel", False, True
+                    agente_whats.cor_friday = agente.cor_friday
+                    agente_whats.pc_ocupado = lambda: agente.ocupado
+                    grupo.para_o_dono = LadoWhats(agente_whats, grupo).atender
+                    threading.Thread(target=agente_whats.iniciar, daemon=True, name="nova-whats").start()
             proximo_whats = time.monotonic() + cfg.whatsapp.intervalo_s
             proximo_desligar = 0.0
             # O alerta do Monitor do Sistema: lê o PC na thread dele e deixa as falas aqui.

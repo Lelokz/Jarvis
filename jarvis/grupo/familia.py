@@ -222,6 +222,7 @@ def trava_do_grupo(ferramenta: str, entrada: dict, casa: Path | None = None) -> 
 
 class GrupoFamilia(threading.Thread):
     da_nova = False          # no número próprio da NOVA? (ver __init__)
+    para_o_dono = None       # (jid, persona, msgs): o Léo no privado dela vai pra NOVA completa
     prefixos = PREFIXOS
     _trava_envio = threading.Lock()   # o `ultimo_id` do WhatsApp é um só para todas as conversas
 
@@ -790,6 +791,12 @@ class GrupoFamilia(threading.Thread):
             novas = [m._replace(texto=audios.Audios.como_texto(self._audios.transcrever(jid, m.id)))
                      if m.midia == "audio" and m.texto == "(áudio)" else m for m in novas]
         persona = pv.escolher_persona(chamou(" ".join(m.texto for m in novas)), chave)
+        # 12/12/2026 (fase 4): o próprio Léo, conferido pelo NÚMERO: a NOVA completa (lado_whats.py).
+        if self.para_o_dono is not None and self.whatsapp.e_o_dono(jid):
+            self.para_o_dono(jid, persona, novas)
+            pv.guardar_estado(chave, jid=jid, nome=self._dono(), persona=persona, apresentada=True,
+                              ultima=time.time())
+            return
         agora = time.time()
         feitas = self._chamadas.setdefault(jid, deque())
         while feitas and feitas[0] < agora - 3600:

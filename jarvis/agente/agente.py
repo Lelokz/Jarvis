@@ -404,12 +404,14 @@ class Agente:
         self.casa.mkdir(parents=True, exist_ok=True)
         self._thread.start()
         # O índice das conversas antigas (14/11/2026), já pronto quando ele perguntar "lembra?".
-        from jarvis.agente import lembrar
-        threading.Thread(target=lambda: lembrar.conversas(self.casa), daemon=True, name="lembrar").start()
-        # A memória automática (14/11/2026): o que ficou sem ler das conversas recentes.
-        from jarvis.agente import anotador
-        from jarvis.agente.triagem import pensar_com_sonnet
-        anotador.em_dia(self.casa, pensar_com_sonnet(self.binario, "sonnet"))
+        # (A NOVA do WhatsApp não refaz isto: a do PC já faz, e seria limite gasto duas vezes.)
+        if not getattr(self, "pelo_whats", False):
+            from jarvis.agente import lembrar
+            threading.Thread(target=lambda: lembrar.conversas(self.casa), daemon=True, name="lembrar").start()
+            # A memória automática (14/11/2026): o que ficou sem ler das conversas recentes.
+            from jarvis.agente import anotador
+            from jarvis.agente.triagem import pensar_com_sonnet
+            anotador.em_dia(self.casa, pensar_com_sonnet(self.binario, "sonnet"))
         # Cada vez que o Jarvis liga é um chat novo (pedido do Léo, 22/10/2026,
         # com a janela nova: as conversas antigas ficam na barra lateral e dá
         # para voltar a qualquer uma). Antes ele continuava a de menos de 3 h.
@@ -713,7 +715,15 @@ class Agente:
         if self.nota_ajudante:
             modo += ", " + self.nota_ajudante
             self.nota_ajudante = ""
-        if self.lado == "cel":
+        if self.lado == "cel" and getattr(self, "pelo_whats", False):
+            # 12/12/2026 (fase 4): ele escreveu pro número de vocês no WhatsApp.
+            modo += (", PELO WHATSAPP (ele escreveu no privado do número de vocês, do celular; pode estar longe "
+                     "do PC): a sua resposta final vira mensagem de WhatsApp pra ele (ou áudio, se ele mandou "
+                     "áudio): curta, como conversa, sem títulos. O que for pra ele ler com calma (lista, tabela, "
+                     "código) vai pela mostrar, que também chega como mensagem; nada de palco. Se ele pedir algo "
+                     "NO PC, você faz com tela_olhar/tela_fazer e o teu cursor, igual no PC; nada de comando pra "
+                     "abrir coisa")
+        elif self.lado == "cel":
             modo += (", PELO CELULAR (o app: esta conversa é só do celular, separada da do PC): o que "
                      "for pra ele VER vai pela mostrar (aparece no app); nada de palco (ele pode estar longe "
                      "do PC). Se ele pedir algo NO PC, você faz com tela_olhar/tela_fazer e o teu cursor, "
