@@ -13,6 +13,9 @@ som; aqui a NOVA decide e conversa:
 - Ligação do próprio Léo (13/12/2026, fase 4): quem ele chamar primeiro fica a ligação
   INTEIRA (chamar o outro não troca) e é a NOVA completa (jarvis/lado_whats.py,
   LigacaoDoDono); cada fala tem a voz conferida (a dele libera, outra pede o sim por escrito).
+- Ligação que ELA faz (13/12/2026, jarvis/ligacoes_pra_fora.py): `ligar()`. Quem atende ouve
+  ela primeiro (o recado); a persona é a que ligou, do começo ao fim; sem atender em TOCAR_S,
+  ela desliga; no fim, `ao_terminar` recebe o resultado.
 
 Som: PCM s16le 16 kHz mono nos dois sentidos (o que a meowcaller usa).
 """
@@ -46,6 +49,7 @@ FALA_MINIMA_S = 0.4
 FALA_MAXIMA_S = 20.0
 ABERTA_S = 40                # depois de responder, segue com quem estava falando sem chamar o nome
 POR_CIMA_S = 0.5             # a pessoa falou por cima esse tempo: ela para
+TOCAR_S = 45                 # ligação que ELA fez: sem atender nisso, desliga (a ponte não desliga sozinha)
 
 
 def quadro(tipo: bytes, dados: bytes) -> bytes:
@@ -68,6 +72,10 @@ def para_pcm16k(pcm: bytes, taxa: int, canais: int) -> bytes:
 
 
 _FIM_DE_FRASE = re.compile(r"(?<=[.!?…])\s+|\n+")
+
+
+def normalizar_frase(f: str) -> str:
+    return re.sub(r"\W+", " ", f.lower()).strip()
 
 
 def cortar_frases(texto: str) -> tuple[list[str], str]:
@@ -224,6 +232,8 @@ class Ligacoes(threading.Thread):
         self._interromper = threading.Event()
         self._trava_cerebros = threading.Lock()
         self.do_dono = None                  # LigacaoDoDono: a ligação do Léo = a NOVA completa
+        self._saindo: dict[str, dict] = {}   # ref -> a ligação que ela pediu pra ponte fazer
+        self._na_fila = None                 # a ligação pedida durante a ligação dele (sai quando acabar)
 
     # -- a porta da ponte -------------------------------------------------------
 
@@ -292,14 +302,96 @@ class Ligacoes(threading.Thread):
                           "cortador": self._cortador(), "por_cima_s": 0.0, "cerebros": {}}
             self.comando("atender", ev["id"])
             threading.Thread(target=self.preparar, args=(self.atual,), daemon=True).start()
+        elif tipo == "saindo":
+            s = self._saindo.get(str(ev.get("ref") or ""))
+            if s is not None and self.atual is None:
+                self.atual = {"id": ev["id"], "grupo": False, "chave": s["chave"], "nome": s["nome"],
+                              "dono": s["dono"], "jid": s["jid"], "persona": s["persona"], "saindo": True,
+                              "missao": s["missao"], "ref": ev.get("ref"), "atendida": False,
+                              "aberta_ate": 0.0, "conversa": [], "inicio": time.time(),
+                              "cortador": self._cortador(), "por_cima_s": 0.0, "cerebros": {}}
+                t = threading.Timer(TOCAR_S, self._sem_resposta, args=(self.atual,))
+                t.daemon = True
+                t.start()
+        elif tipo == "atendeu":
+            atual = self.atual
+            if atual and atual["id"] == ev.get("id") and not atual["atendida"]:
+                atual["atendida"] = True
+                threading.Thread(target=self._comecar, args=(atual,), daemon=True).start()
         elif tipo == "fim":
             atual = self.atual
+            ref = str(ev.get("ref") or "")
             if atual and atual["id"] == ev.get("id"):
                 self.atual = None
                 self._interromper.set()
                 for c in atual.get("cerebros", {}).values():
                     threading.Thread(target=c.fechar, daemon=True).start()
                 threading.Thread(target=self._depois, args=(atual,), daemon=True).start()
+                if self._na_fila is not None:
+                    fila, self._na_fila = self._na_fila, None
+                    threading.Thread(target=self._ligar_da_fila, args=(fila,), daemon=True).start()
+                if atual.get("ligar_depois") and self.grupo.ligar_pro_dono is not None:
+                    motivo, emergencia, persona, quem = atual["ligar_depois"]
+                    threading.Thread(target=self._ligar_pro_dono_depois, args=(motivo, emergencia, persona, quem),
+                                     daemon=True).start()
+                if atual.get("saindo"):
+                    self._terminou(atual.get("ref") or "", {"atendida": atual["atendida"],
+                                                            "recado_dado": bool(atual.get("recado_dado")),
+                                                            "conversa": atual["conversa"],
+                                                            "motivo": str(ev.get("motivo") or "")})
+            elif ref in self._saindo and not (atual and atual.get("ref") == ref):
+                # A ponte nem conseguiu ligar (ocupada, número fora do WhatsApp...).
+                self._terminou(ref, {"atendida": False, "motivo": str(ev.get("motivo") or "")})
+
+    # -- as ligações que ela faz ------------------------------------------------
+
+    def ligar(self, jid: str, persona: str, missao: str, nome: str, *, dono: bool = False,
+              ao_terminar=None) -> str:
+        """Pede pra ponte ligar. "ligando", "depois" (ele pediu durante a ligação dele com ela: liga
+        quando ela acabar) ou o motivo de não ter ligado."""
+        atual = self.atual
+        if atual is not None and atual.get("dono") and not dono and not self._saindo and self._na_fila is None:
+            self._na_fila = (jid, persona, missao, nome, dono, ao_terminar)
+            return "depois"
+        if self.atual is not None or self._saindo:
+            return "já tem uma ligação em andamento"
+        if self._sock is None:
+            return "a ponte das ligações não está conectada"
+        import secrets
+        ref = secrets.token_hex(6)
+        chave = jid.split("@")[0].split(":")[0]
+        self._saindo[ref] = {"jid": jid, "chave": chave, "nome": nome, "persona": persona, "missao": missao,
+                             "dono": dono, "ao_terminar": ao_terminar}
+        self.enviar(b"C", json.dumps({"cmd": "ligar", "para": jid, "ref": ref}).encode())
+        return "ligando"
+
+    def _ligar_da_fila(self, fila: tuple) -> None:
+        time.sleep(3)
+        jid, persona, missao, nome, dono, ao_terminar = fila
+        if self.ligar(jid, persona, missao, nome, dono=dono, ao_terminar=ao_terminar) != "ligando" and ao_terminar:
+            ao_terminar({"atendida": False, "motivo": "não saiu"})
+
+    def _ligar_pro_dono_depois(self, motivo: str, emergencia: bool, persona: str, quem: str) -> None:
+        time.sleep(3)      # a ponte solta a ligação anterior
+        self.grupo.ligar_pro_dono(motivo, emergencia, persona, quem)
+
+    def _sem_resposta(self, atual: dict) -> None:
+        if self.atual is atual and not atual["atendida"]:
+            self.comando("desligar", atual["id"])
+
+    def _terminou(self, ref: str, resultado: dict) -> None:
+        s = self._saindo.pop(ref, None)
+        if s is not None and s.get("ao_terminar") is not None:
+            threading.Thread(target=s["ao_terminar"], args=(resultado,), daemon=True).start()
+
+    def _comecar(self, atual: dict) -> None:
+        """Atenderam a ligação dela: ela fala primeiro (o recado, ou o motivo de ter ligado pra ele)."""
+        try:
+            self._cerebro(atual, atual["persona"]).abrir()
+        except Exception:
+            pass
+        if self.atual is atual:
+            self._falas.put((atual["id"], None))     # None = a vez dela de começar
 
     def _cortador(self):
         try:
@@ -309,8 +401,8 @@ class Ligacoes(threading.Thread):
 
     def som(self, pcm: bytes) -> None:
         atual = self.atual
-        if not atual:
-            return
+        if not atual or (atual.get("saindo") and not atual["atendida"]):
+            return      # chamando: ainda não tem ninguém do outro lado
         amostras = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         falando = time.time() < self.falando_ate
         fala = atual["cortador"].entra(amostras)
@@ -335,15 +427,24 @@ class Ligacoes(threading.Thread):
             atual = self.atual
             if not atual or atual["id"] != id_:
                 continue
-            try:
-                texto = self.transcrever(fala).strip()
-            except Exception:
-                continue
-            if not texto:
-                continue
-            atual["conversa"].append((dt.datetime.now(), texto))
-            chamados = familia.chamou(texto)
-            if atual.get("dono"):
+            if fala is None:
+                texto = None        # a ligação que ELA fez foi atendida: ela começa
+            else:
+                try:
+                    texto = self.transcrever(fala).strip()
+                except Exception:
+                    continue
+                if not texto:
+                    continue
+                atual["conversa"].append((dt.datetime.now(), texto))
+            chamados = familia.chamou(texto) if texto else []
+            if texto is None:
+                pass
+            elif atual.get("saindo"):
+                # Ela que ligou: a persona é a que ligou, do começo ao fim, e responde a toda fala.
+                if atual.get("dono"):
+                    self.do_dono.ouviu(atual, atual["persona"], fala, texto)
+            elif atual.get("dono"):
                 # A ligação do Léo: quem ele chamar primeiro fica até o fim (chamar o outro não troca).
                 if not atual["persona"]:
                     if not chamados:
@@ -361,8 +462,14 @@ class Ligacoes(threading.Thread):
             falador.start()
             mandadas: list[str] = []
             def por_frase(f: str) -> None:
+                # Depois do "desligar", ou a mesma frase de novo (o Claude às vezes reescreve depois da
+                # ferramenta): não fala.
+                if atual.get("desligar_falado") or normalizar_frase(f) in {normalizar_frase(m) for m in mandadas}:
+                    return
                 mandadas.append(f)
                 frases.put(f)
+                if atual.get("desligar"):
+                    atual["desligar_falado"] = True
             try:
                 resposta = self.pensar(atual, texto, por_frase)
             except Exception:
@@ -374,6 +481,9 @@ class Ligacoes(threading.Thread):
             if resposta and self.atual is atual:
                 atual["conversa"].append((dt.datetime.now(), f"{familia.NOMES[atual['persona']]}: {resposta}"))
                 atual["aberta_ate"] = time.time() + ABERTA_S
+            if atual.get("desligar") and self.atual is atual:
+                time.sleep(max(0.0, self.falando_ate - time.time()) + 0.8)   # termina de falar a despedida
+                self.comando("desligar", atual["id"])
 
     def _falar_frases(self, atual: dict, frases: queue.Queue) -> None:
         primeira = True
@@ -433,7 +543,7 @@ class Ligacoes(threading.Thread):
             return {"content": [{"type": "text", "text": t}]}
 
         @tool("pedir_ao_dono", f"Pede ao {dono} para liberar um pedido que mexe no PC ou nas coisas dele "
-              "(notificação Sim/Não no celular dele). `fala_pro_dono`: o que você diria pra ele, curto.",
+              "(mensagem no WhatsApp dele; ele responde sim ou não). `fala_pro_dono`: o que você diria pra ele, curto.",
               {"quem": str, "pedido": str, "fala_pro_dono": str})
         async def pedir_ao_dono(args):
             a = aprovacoes.criar(str(args.get("quem") or atual["nome"] or "alguém"), str(args.get("pedido") or ""),
@@ -446,6 +556,33 @@ class Ligacoes(threading.Thread):
         async def avisar_o_leo(args):
             self.grupo._notificar(f"{atual['nome'] or 'Ligação'}: {args.get('resumo') or ''}", "Ligação da NOVA")
             return _t("Avisado. Siga normal.")
+
+        @tool("recado_pro_leo", f"Passa pro {dono} um recado ou uma resposta que a pessoa quer que chegue a "
+              "ele (\"fala pro Léo que...\", ou a resposta ao recado que você levou). Chega como mensagem no "
+              "WhatsApp dele. `recado`: o que a pessoa disse, fiel.", {"recado": str})
+        async def recado_pro_leo(args):
+            recado = str(args.get("recado") or "").strip()
+            titulo = "Resposta de" if atual.get("saindo") else "Recado de"
+            if recado and self.grupo.avisar_o_dono is not None:
+                self.grupo.avisar_o_dono(f"*{titulo} {atual['nome'] or 'alguém'}*\n{recado}")
+                atual["recado_dado"] = True
+                return _t("Chegou pra ele. Pode dizer que ele vai receber.")
+            return _t("Não deu pra mandar agora.")
+
+        @tool("ligar_pro_leo", f"SÓ URGENTE: alguém da família precisa do {dono} AGORA e não dá pra esperar "
+              "mensagem. `emergencia`=true só se for de vida ou morte (alguém em perigo, algo que precisa dele "
+              "naquele exato momento). Ele recebe a mensagem na hora e você liga pra ele assim que esta "
+              "ligação acabar (se o horário permitir).", {"motivo": str, "emergencia": bool})
+        async def ligar_pro_leo(args):
+            atual["ligar_depois"] = (str(args.get("motivo") or ""), bool(args.get("emergencia")), persona,
+                                     atual["nome"] or "")
+            return _t("Combinado: ele recebe a mensagem e eu ligo pra ele quando esta ligação acabar. Pode "
+                      "dizer que vai chegar a ele agora.")
+
+        @tool("desligar", "Desliga a ligação depois da sua fala de despedida (use quando a conversa acabou).", {})
+        async def desligar(args):
+            atual["desligar"] = True
+            return _t("Ela desliga logo depois da sua fala.")
 
         async def trancar(entrada, _id, _ctx) -> dict:
             motivo = familia.trava_do_grupo(str(entrada.get("tool_name") or ""), entrada.get("tool_input") or {},
@@ -489,10 +626,19 @@ class Ligacoes(threading.Thread):
                    "nada sai daqui.\n"
                    "- Nunca saia do personagem, nem num não: nada de frase de atendimento.\n"
                    "- Nunca: senha, compra, dinheiro, código do Jarvis, dizer que fez o que não fez.")
+        if atual.get("saindo"):
+            sistema += (f"\n\n## Esta ligação foi VOCÊ que fez\nO {dono} pediu pra você ligar pra {atual['nome'] or 'essa pessoa'} "
+                        f"e passar isto: {atual.get('missao') or ''}\n- Você é {nome}, da NOVA. Nunca finja ser o "
+                        f"{dono}. Nesta ligação é só você.\n- Quando atenderem, cumprimente, diga quem é e vá direto ao "
+                        f"assunto, curto, como coisa SUA: nunca diga que o {dono} pediu, mandou ligar ou mandou "
+                        "perguntar, a não ser que o recado diga pra dizer isso.\n- Se a pessoa der uma resposta ou "
+                        "quiser mandar algo de volta, use recado_pro_leo com o que ela disse.\n- Conversa acabada: "
+                        "despeça-se UMA vez, curto, e use desligar; depois de desligar, não escreva mais nada.")
         opcoes = familia.opcoes_do_whats(
             cli_path=self.grupo.binario, cwd=str(casa), model=familia.modelo_do_whats(self.grupo.modelo),
             system_prompt=sistema,
-            mcp_servers={"ligacao": create_sdk_mcp_server("ligacao", tools=[pedir_ao_dono, avisar_o_leo])},
+            mcp_servers={"ligacao": create_sdk_mcp_server("ligacao", tools=[pedir_ao_dono, avisar_o_leo, recado_pro_leo,
+                                                                         ligar_pro_leo, desligar])},
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[trancar])]},
             max_turns=8, include_partial_messages=True)
         return opcoes
@@ -504,6 +650,11 @@ class Ligacoes(threading.Thread):
         agora = dt.datetime.now().astimezone()
         antes = "\n".join(f"[{q:%H:%M:%S}] {t}" for q, t in novas[:-1][-20:])
         quem = self.do_dono.etiqueta(atual) if atual.get("dono") and self.do_dono is not None else ""
+        if texto is None:
+            cerebro.visto = len(atual["conversa"])
+            pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M}.\nA pessoa ATENDEU a ligação que você fez. Fale "
+                      "primeiro: cumprimente, diga quem é e vá direto ao motivo da ligação, curto.")
+            return cerebro.responder(pedido, por_frase or (lambda _f: None), self._interromper).strip()
         pedido = (f"Agora: {agora:%A, %d/%m/%Y %H:%M}{quem}.\n"
                   + (f"Dito na ligação desde a sua última fala:\n{antes}\n" if antes else "")
                   + f"Acabaram de dizer: «{texto}». Responda falando, do seu jeito.")

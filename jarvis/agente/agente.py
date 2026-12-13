@@ -362,6 +362,7 @@ class Agente:
         # 13/12/2026 (fase 4): voz que não é a dele pede o "sim" por escrito no WhatsApp
         # (jarvis/liberacao.py). (texto, persona) -> liberou? None = sem WhatsApp: só barra.
         self.liberar_por_whats = None
+        self.ligar_para = None      # (jid, nome, recado, persona) -> str: a NOVA liga (ligacoes_pra_fora)
         self._liberado = False      # ele disse sim: vale até o fim deste pedido
         # Os dois cérebros (config [agente] modelo_rapido): o rápido atende; o
         # pedido pesado ele passa para o forte (ferramenta chamar_o_opus).
@@ -463,6 +464,7 @@ class Agente:
             pausar_o_pc=self.pausar_o_pc,
             pc_ocupado=self.pc_ocupado,
             persona=lambda: self.persona,
+            ligar=self.ligar_para,
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()

@@ -242,6 +242,104 @@ def main() -> int:
     time.sleep(0.5)
     checa("ligação do Léo: sem resumo no privado", not (pv.pasta(LEO) / pv.RESUMOS).exists())
 
+    print("-- H. ela liga pra alguém: fala primeiro, persona fixa, desliga, resultado --")
+    espera(lambda: lig.atual is None)
+    lig._cerebro = lambda atual, persona: type("C", (), {"abrir": lambda self: None})()   # sem Claude de verdade
+    resultados = []
+    pensou.clear()
+    ponte.cmds.clear()
+    r = lig.ligar(ANA + "@s.whatsapp.net", "friday", "pergunta se ela vem amanhã", "Ana Clara",
+                  ao_terminar=resultados.append)
+    checa("pede pra ponte ligar", r == "ligando" and espera(lambda: any(c.get("cmd") == "ligar" for c in ponte.cmds)),
+          (r, ponte.cmds))
+    ref = next(c["ref"] for c in ponte.cmds if c.get("cmd") == "ligar")
+    checa("e manda o número certo", next(c for c in ponte.cmds if c.get("cmd") == "ligar")["para"].startswith(ANA))
+    checa("uma de cada vez", lig.ligar(LEO + "@s.whatsapp.net", "jarvis", "x", "") != "ligando")
+    ponte.evento(ev="saindo", id="S1", ref=ref)
+    checa("chamando: ligação dela em andamento", espera(lambda: lig.atual is not None and lig.atual.get("saindo")))
+    ditos = iter(["alô, quem é?", "Jarvis, fala comigo", "fala pra ele que sim, de tarde"])
+    lig.transcrever = lambda audio: next(ditos, "")
+    ponte.fala()
+    time.sleep(0.8)
+    checa("antes de atender: não ouve nada", pensou == [], pensou)
+    ponte.evento(ev="atendeu", id="S1", ref=ref)
+    checa("atendeu: ELA fala primeiro (o recado)", espera(lambda: pensou[:1] == [("friday", None)]), pensou)
+    lig.falando_ate = 0.0
+    ponte.fala()
+    checa("responde a fala sem precisar do nome", espera(lambda: pensou[-1:] == [("friday", "alô, quem é?")]), pensou)
+    lig.falando_ate = 0.0
+    ponte.fala()
+    checa("chamar o Jarvis não troca (quem ligou foi a Friday)",
+          espera(lambda: pensou[-1:] == [("friday", "Jarvis, fala comigo")]), pensou)
+    lig.atual["desligar"] = True
+    lig.falando_ate = 0.0
+    ponte.fala()
+    checa("despedida + desligar: manda desligar", espera(lambda: {"cmd": "desligar", "id": "S1"} in ponte.cmds, 6),
+          ponte.cmds)
+    lig.atual["recado_dado"] = True
+    ponte.evento(ev="fim", id="S1", ref=ref, motivo="desligou")
+    checa("no fim: o resultado (atendida, recado dado)", espera(lambda: resultados and resultados[0]["atendida"]
+                                                               and resultados[0]["recado_dado"]), resultados)
+
+    print("-- I. ninguém atende, ou nem sai --")
+    L.TOCAR_S = 0.5
+    resultados.clear()
+    ponte.cmds.clear()
+    lig.ligar(ANA + "@s.whatsapp.net", "jarvis", "recado", "Ana Clara", ao_terminar=resultados.append)
+    espera(lambda: any(c.get("cmd") == "ligar" for c in ponte.cmds))
+    ref = next(c["ref"] for c in ponte.cmds if c.get("cmd") == "ligar")
+    ponte.evento(ev="saindo", id="S2", ref=ref)
+    checa("sem atender: ela desliga sozinha", espera(lambda: {"cmd": "desligar", "id": "S2"} in ponte.cmds, 3), ponte.cmds)
+    ponte.evento(ev="fim", id="S2", ref=ref, motivo="desligou")
+    checa("e o resultado é 'não atendeu'", espera(lambda: resultados and resultados[0]["atendida"] is False), resultados)
+    resultados.clear()
+    ponte.cmds.clear()
+    lig.ligar(ANA + "@s.whatsapp.net", "jarvis", "recado", "Ana Clara", ao_terminar=resultados.append)
+    espera(lambda: any(c.get("cmd") == "ligar" for c in ponte.cmds))
+    ref = next(c["ref"] for c in ponte.cmds if c.get("cmd") == "ligar")
+    ponte.evento(ev="fim", ref=ref, motivo="não deu pra ligar: sem aparelho")
+    checa("a ponte nem conseguiu ligar: resultado 'não atendeu'", espera(lambda: resultados and not resultados[0]["atendida"]),
+          resultados)
+    checa("e libera pra próxima", espera(lambda: not lig._saindo and lig.atual is None))
+
+    print("-- J. pedida durante a ligação dele: sai quando ela acabar --")
+    ditos = iter(["Friday, liga pra Ana"])
+    lig.transcrever = lambda audio: next(ditos, "")
+    lig.do_dono = LigacaoDoDono(lambda: AgFalso(), lambda fala: Voz("leo", 0.6, 3.0))
+    ponte.cmds.clear()
+    ponte.evento(ev="chamada", id="C6", de="", tel=LEO, grupo="")
+    espera(lambda: lig.atual is not None and lig.atual.get("dono"))
+    resultados.clear()
+    checa("durante a ligação dele: 'depois'",
+          lig.ligar(ANA + "@s.whatsapp.net", "friday", "recado", "Ana", ao_terminar=resultados.append) == "depois")
+    checa("e ainda não ligou", not any(c.get("cmd") == "ligar" for c in ponte.cmds))
+    ponte.evento(ev="fim", id="C6", motivo="desligou")
+    checa("ele desligou: agora liga", espera(lambda: any(c.get("cmd") == "ligar" for c in ponte.cmds), 6), ponte.cmds)
+
+    print("-- K. frase repetida e fala depois do desligar não saem --")
+    ref = [c for c in ponte.cmds if c.get("cmd") == "ligar"][-1]["ref"]
+    ponte.evento(ev="saindo", id="S3", ref=ref)
+    espera(lambda: lig.atual is not None and lig.atual.get("saindo"))
+    ponte.evento(ev="atendeu", id="S3", ref=ref)
+    time.sleep(0.8)
+    vozes["friday"].falou.clear()
+
+    def pensar_repete(atual, texto, pf=None):
+        pf("Tá combinado!")
+        pf("Beijo!")
+        atual["desligar"] = True
+        pf("Tá combinado!")
+        pf("Até sábado!")
+        pf("Mais uma coisa.")
+        return "Tá combinado! Beijo! Até sábado!"
+    lig.pensar = pensar_repete
+    ditos = iter(["beleza"])
+    lig.transcrever = lambda audio: next(ditos, "")
+    lig.falando_ate = 0.0
+    ponte.fala()
+    checa("fala uma vez cada, e só uma frase depois do desligar",
+          espera(lambda: vozes["friday"].falou == ["Tá combinado!", "Beijo!", "Até sábado!"], 6), vozes["friday"].falou)
+
     print(f"\n{ok} passaram, {falhou} falharam")
     return 1 if falhou else 0
 

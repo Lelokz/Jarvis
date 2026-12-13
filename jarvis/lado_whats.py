@@ -19,6 +19,7 @@ import threading
 import time
 
 LADO = "whats"
+AVISADOS_S = 2 * 3600     # recado/aviso mandado há menos disso entra no contexto da resposta dele
 
 
 class LadoWhats:
@@ -32,6 +33,7 @@ class LadoWhats:
         self._pergunta = None
         self._entrada: queue.Queue = queue.Queue()
         self._avisos: queue.Queue = queue.Queue()
+        self._avisados: list[tuple[float, str]] = []   # o que ela mandou pra ele há pouco (recados, avisos)
         threading.Thread(target=self._laco, daemon=True, name="nova-whats").start()
         threading.Thread(target=self._laco_avisos, daemon=True, name="nova-whats-avisos").start()
 
@@ -61,6 +63,13 @@ class LadoWhats:
         contexto = ""
         if anexos:
             contexto = ("[Fotos que ele mandou, já no PC (abra com o Read): " + ", ".join(anexos) + "]")
+        recentes = [t for q, t in self._avisados if time.time() - q < AVISADOS_S]
+        if recentes:
+            # 13/12/2026: "responde pra ela que sim" depois de um recado: ela sabe de qual recado se trata.
+            contexto = "\n".join(p for p in (contexto, "[Avisos e recados que você mandou pra ele nesta conversa, "
+                                  "há pouco (a resposta dele pode ser sobre eles; responder a quem mandou = "
+                                  "whatsapp_mandar pelo número de vocês, ou ligar se ele pedir):\n"
+                                  + "\n---\n".join(recentes) + "]") if p)
         texto = "\n".join(textos) or "(mandou só a foto)"
         self.grupo.whatsapp.digitando(jid)
         if self._pergunta is not None:
@@ -103,7 +112,9 @@ class LadoWhats:
         while True:
             texto = self._avisos.get()
             try:
-                self.mandar_liberacao(texto, self.persona)
+                if self.mandar_liberacao(texto, self.persona):
+                    agora = time.time()
+                    self._avisados = [(q, t) for q, t in self._avisados if agora - q < AVISADOS_S][-9:] + [(agora, texto)]
             except Exception as e:  # noqa: BLE001 - um aviso que falhou não para os outros
                 print(f"  whatsapp (aviso): {e.__class__.__name__}: {e}", flush=True)
 
@@ -223,6 +234,10 @@ class LigacaoDoDono:
                    "curto, como no telefone. Nunca use AskUserQuestion: pergunte falando.\n"
                    "- Cada fala chega marcada com de quem é a voz. Se não for a dele e o pedido precisar de algo "
                    "que só ele pode, diga numa frase que vai pedir pra ele liberar por escrito no WhatsApp.")
+        if atual.get("saindo"):
+            sistema = sistema.replace(f"Ele ligou pro número da NOVA e chamou você", f"VOCÊ ligou pra ele")
+            sistema += (f"\n- Você ligou pra ele por isto (urgente): {atual.get('missao') or ''}. Quando ele atender, "
+                        "fale primeiro e conte isso, curto. Ele também recebeu a mensagem.")
         return dataclasses.replace(o, system_prompt={"type": "preset", "preset": "claude_code", "append": sistema},
                                    effort="low", disallowed_tools=["AskUserQuestion"])
 

@@ -1577,6 +1577,34 @@ class Ciclo:
 
     # -- WhatsApp: chegou mensagem ------------------------------------------
 
+    # -- proativa (13/12/2026, fase 4, etapa 5) -----------------------------------------
+
+    def longe(self) -> bool:
+        """Ele está longe do PC: a tela bloqueada (olhado no máximo a cada 20 s)."""
+        agora = time.monotonic()
+        visto = getattr(self, "_longe_visto", (-1e9, False))
+        if agora - visto[0] > 20:
+            from jarvis.nucleo import tela
+            try:
+                visto = (agora, bool(tela.bloqueada()))
+            except Exception:
+                visto = (agora, False)
+            self._longe_visto = visto
+        return visto[1]
+
+    def proativo(self, titulo: str, texto: str, *, serio: bool = False, quem: str = "") -> None:
+        """Longe do PC: o aviso vai por mensagem pro WhatsApp dele; sério (PC esquentando, disco
+        lotado, mensagem urgente) também liga, se o horário deixar (no silêncio, ligação só em
+        emergência, e isso aqui nunca é). No PC: só falado, como sempre (sem chegar em dobro)."""
+        lado, chamador = getattr(self, "lado_whats", None), getattr(self, "chamador", None)
+        if lado is None or not texto or not self.longe():
+            return
+        if serio and chamador is not None:
+            threading.Thread(target=chamador.pro_leo, args=(f"{titulo}: {texto}", False, self.persona, quem),
+                             daemon=True, name="nova-proativa").start()
+        else:
+            lado.avisar(f"*{titulo}*\n{texto}")
+
     def anunciar_whatsapp(self) -> None:
         """O que a triagem decidiu (jarvis/agente/triagem.py, 13/11/2026): fala
         CURTO e abre o pop-up da conversa no palco, e fica ouvindo pra ele
@@ -1596,6 +1624,10 @@ class Ciclo:
             self.emissor.emitir("palco", acao="fechar", id=_id_do_zap(chat))
         if not aviso.falar:
             return
+        # 13/12/2026 (etapa 5): longe do PC, o urgente vira mensagem da NOVA e ligação (horário deixando).
+        if aviso.urgente:
+            for fala, (nome, _n) in zip(aviso.falar, aviso.nomes or [("", 0)] * len(aviso.falar)):
+                self.proativo("Urgente no teu WhatsApp", fala, serio=True, quem=nome)
         # 12/12/2026 (o Léo): o pop-up é só pra quando ela NÃO pode falar. Em foco ela fica
         # calada e mostra só a mensagem nova (de pessoa); falando, nada de pop-up.
         if self.em_foco() and not (self.jogo or self.gravando) and not aviso.urgente and aviso.popups:
@@ -2640,9 +2672,17 @@ def conversar(cfg: config.Config) -> int:
                         if grupo._audios is not None:
                             grupo._audios.reconhecer = reconhecer
 
+                    # 13/12/2026 (etapa 5): a NOVA liga pra fora (recado pra alguém; pro Léo, só urgente).
+                    from jarvis.ligacoes_pra_fora import Chamador
+                    chamador = Chamador(ligacoes, grupo, lado_whats.avisar)
+                    ciclo.chamador = chamador
+                    agente.ligar_para = agente_whats.ligar_para = chamador.pra_alguem
+                    grupo.ligar_pro_dono = chamador.pro_leo
+
                     def _nova_da_ligacao():
                         a = _nova_do_whats()
                         a.liberar_por_whats = liberacao.pedir
+                        a.ligar_para = chamador.pra_alguem
                         a.saidas = agente_whats.saidas     # o que ela mostrar vai pro WhatsApp dele
                         return a
                     ligacoes.do_dono = LigacaoDoDono(_nova_da_ligacao, reconhecer)
@@ -2717,6 +2757,7 @@ def conversar(cfg: config.Config) -> int:
                     # O relógio interno: recados que ele deixou para si mesmo.
                     if not ciclo.em_foco():   # no modo foco, os recados esperam
                         for recado in recados.vencidos(agente.casa / recados.NOME):
+                            ciclo.proativo("Lembrete", recado)
                             ciclo.do_recado(recado)
                     fim_do_foco = ciclo.checar_foco()
                     if fim_do_foco:
@@ -2725,7 +2766,10 @@ def conversar(cfg: config.Config) -> int:
                     # pela fila do alerta; jogando ou gravando, esperam.
                     try:
                         from jarvis.youtube import avisos as avisos_do_canal
-                        alertas.extend(avisos_do_canal.pegar(ocupado=bool(vigia.jogo) or obs_gravando[0]))
+                        do_canal = avisos_do_canal.pegar(ocupado=bool(vigia.jogo) or obs_gravando[0])
+                        for aviso_canal in do_canal:
+                            ciclo.proativo("Canal", aviso_canal)
+                        alertas.extend(do_canal)
                     except Exception as e:  # noqa: BLE001 - o canal nunca derruba o Jarvis
                         print(f"  canal: {e}", flush=True)
                 # Nunca no meio de você falando: espera a frase acabar.
@@ -2739,6 +2783,9 @@ def conversar(cfg: config.Config) -> int:
                 if resumo:
                     alertas.append(resumo)
                 novo = vigia.pegar()
+                if novo:
+                    # Esquentando demais ou disco passando de 98 %: sério (liga); o resto, mensagem.
+                    ciclo.proativo("PC", novo, serio="graus" in novo or "passou de 98" in novo)
                 if novo:
                     alertas.append(novo)
                 if alertas and not ciclo.vad.falando and not ciclo.em_foco() and ciclo.alertar(alertas[0]):

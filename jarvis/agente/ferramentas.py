@@ -72,7 +72,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                    casa: Path | None = None, sessao_atual: Callable[[], str] | None = None,
                    lado: str = "pc", pausar_o_pc: Callable[[], None] | None = None,
                    pc_ocupado: Callable[[], bool] | None = None,
-                   persona: Callable[[], str] = lambda: "jarvis"):
+                   persona: Callable[[], str] = lambda: "jarvis",
+                   ligar: Callable[[str, str, str, str], str] | None = None):
     """`falas_do_pedido()` devolve o que o Léo falou desde que a tarefa começou.
     `chamar_o_opus(motivo)`: passa o pedido do modelo rápido para o forte."""
 
@@ -229,6 +230,29 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                           texto + (f" [arquivo: {Path(arquivo).name}]" if arquivo else ""))
                 return _texto("Enviada.")
             return _texto(f"Não foi: {motivo or 'erro da ponte'}", True)
+
+        if ligar is not None and _com_nova:
+            # 13/12/2026 (fase 4, etapa 5): a NOVA liga pra alguém e passa o recado por voz.
+            @tool("ligar",
+                  "Liga pelo número de VOCÊS (o da NOVA) pra alguém e passa um recado por voz, SÓ quando o "
+                  "usuário pedir pra LIGAR. `jid` de whatsapp_contatos; `recado`: o que dizer e o que trazer de "
+                  "resposta, completo (quem atende não sabe de nada). `quem`: jarvis ou friday (vazio = você). "
+                  "Quem liga é você, da NOVA; nunca fingindo ser ele. A resposta da pessoa chega pra ele por "
+                  "mensagem. Só pra quem está na lista de conhecidos dele; no máximo 5 por dia; quem não atende "
+                  "não é chamado de novo (ele decide).",
+                  {"jid": str, "nome": str, "recado": str, "quem": str})
+            async def _ligar(args):
+                if not re.search(r"\blig(a|ar|ue|uem|ando|acao)\b|\bchama no zap\b|\bliga pr", normalizar(" ".join(falas_do_pedido()))):
+                    return _texto("Bloqueado pela NOVA: ele não pediu pra ligar. Não ligue; se achar que ele quer, "
+                                  "pergunte.", True)
+                jid, recado = str(args.get("jid") or ""), str(args.get("recado") or "").strip()
+                if not jid or not recado:
+                    return _texto("Faltou o jid ou o recado.", True)
+                quem = str(args.get("quem") or "").strip().lower()
+                quem = quem if quem in ("jarvis", "friday") else persona()
+                r = await asyncio.to_thread(ligar, jid, str(args.get("nome") or ""), recado, quem)
+                return _texto(r)
+            ferramentas.append(_ligar)
 
         ferramentas += [_contatos, _conversa, _mandar] + _ferramentas_de_enquete(
             whatsapp, _ligado, falas_do_pedido, ao_mandar, palco) + _ferramentas_da_pasta(whatsapp)

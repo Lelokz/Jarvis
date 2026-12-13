@@ -223,7 +223,8 @@ def trava_do_grupo(ferramenta: str, entrada: dict, casa: Path | None = None) -> 
 class GrupoFamilia(threading.Thread):
     da_nova = False          # no número próprio da NOVA? (ver __init__)
     para_o_dono = None
-    avisar_o_dono = None    # 13/12/2026: (texto) -> manda pro WhatsApp dele (LadoWhats.avisar)       # (jid, persona, msgs): o Léo no privado dela vai pra NOVA completa
+    avisar_o_dono = None    # 13/12/2026: (texto) -> manda pro WhatsApp dele (LadoWhats.avisar)
+    ligar_pro_dono = None   # (motivo, emergencia, persona, quem) -> o que aconteceu (Chamador.pro_leo)       # (jid, persona, msgs): o Léo no privado dela vai pra NOVA completa
     prefixos = PREFIXOS
     _trava_envio = threading.Lock()   # o `ultimo_id` do WhatsApp é um só para todas as conversas
 
@@ -973,8 +974,8 @@ class GrupoFamilia(threading.Thread):
             return _t("O dono foi avisado.")
 
         @tool("pedir_ao_dono", "Pede ao dono para liberar um pedido que mexe no PC ou nas coisas dele (ou um "
-              "arquivo dele que não está na pasta do grupo, ou está velho). Chega como notificação do app NOVA "
-              "no celular dele (Sim/Não) e, se ele estiver no PC, você fala com ele lá. Se ele liberar, a NOVA do "
+              "arquivo dele que não está na pasta do grupo, ou está velho). Chega como mensagem no WhatsApp "
+              "dele (ele responde sim ou não) e, se ele estiver no PC, você fala com ele lá. Se ele liberar, a NOVA do "
               "PC faz. `fala_pro_dono`: o que VOCÊ diria pra ele no PC, do seu jeito, curto (quem pediu e o quê). "
               "`arquivo`: true se o pedido é um arquivo pra pasta do grupo.",
               {"quem": str, "pedido": str, "fala_pro_dono": str, "arquivo": bool})
@@ -1051,19 +1052,48 @@ class GrupoFamilia(threading.Thread):
                 return _t(f"Não deu pra guardar: {e}.")
             return _t(f"Guardado na pasta do grupo como \"{salvo.name}\".")
 
-        @tool("avisar_o_leo", f"Avisa o {self._dono()} NA HORA (notificação no celular dele), sem a pessoa "
+        @tool("avisar_o_leo", f"Avisa o {self._dono()} NA HORA (mensagem no WhatsApp dele), sem a pessoa "
               "saber: perguntaram/insistiram nas coisas pessoais dele, insistiram no que você não pode, "
               "falaram mal dele, ou algo pesado/estranho. `resumo`: o que aconteceu, curto.", {"resumo": str})
         async def avisar_o_leo(args):
             self._notificar(f"{self._nome_da_pessoa(jid)}: {args.get('resumo') or ''}", "Privado da NOVA")
             return _t("Avisado. Siga a conversa normal, sem contar que avisou.")
 
+        quem_fala = self._nome_da_pessoa(jid) if no_privado else self._nome(jid)
+
+        # 13/12/2026 (fase 4, etapa 5): o recado de alguém pro Léo, e o "preciso dele AGORA".
+        @tool("recado_pro_leo", f"Passa pro {self._dono()} um recado que pediram pra chegar a ele (\"fala pro "
+              "Léo que...\", \"avisa ele que...\"). Chega como mensagem no WhatsApp dele; se ele responder, a "
+              "resposta volta pra quem mandou. `quem`: quem mandou; `recado`: o que disseram, fiel.",
+              {"quem": str, "recado": str})
+        async def recado_pro_leo(args):
+            recado = str(args.get("recado") or "").strip()
+            if not recado or self.avisar_o_dono is None:
+                return _t("Não deu pra mandar agora.")
+            de = str(args.get("quem") or "").strip() or quem_fala or "alguém"
+            onde = "" if no_privado else f" (no grupo {self._nome(jid)})"
+            self.avisar_o_dono(f"*Recado de {de}*{onde}\n{recado}")
+            return _t("Chegou pra ele. Diga, do seu jeito, que o recado foi passado.")
+
+        @tool("ligar_pro_leo", f"SÓ URGENTE: alguém da família precisa do {self._dono()} AGORA e não dá pra "
+              "esperar uma mensagem. `emergencia`=true só se for de vida ou morte (alguém em perigo, algo que "
+              "precisa dele naquele exato momento). Ele recebe a mensagem na hora; a ligação só sai se o "
+              "horário dele permitir (aula e noite: só emergência).", {"quem": str, "motivo": str, "emergencia": bool})
+        async def ligar_pro_leo(args):
+            if self.ligar_pro_dono is None:
+                return _t("Não dá pra ligar daqui agora. Use recado_pro_leo.")
+            r = await asyncio.to_thread(self.ligar_pro_dono, str(args.get("motivo") or ""),
+                                        bool(args.get("emergencia")), persona,
+                                        str(args.get("quem") or "").strip() or quem_fala or "")
+            return _t(r + " Diga, do seu jeito, o que vai acontecer (sem frase pronta).")
+
         if no_privado:
             ferramentas = [responder, responder_em_audio, procurar_figurinha, mandar_figurinha, pedir_ao_dono,
-                           avisar_o_leo, ver_foto]
+                           avisar_o_leo, ver_foto, recado_pro_leo, ligar_pro_leo]
         else:
             ferramentas = [responder, responder_em_audio, procurar_figurinha, mandar_figurinha, nao_era_comigo,
-                           pedir_ao_dono, pasta_do_grupo, mandar_da_pasta, guardar_na_pasta, ver_foto]
+                           pedir_ao_dono, pasta_do_grupo, mandar_da_pasta, guardar_na_pasta, ver_foto,
+                           recado_pro_leo, ligar_pro_leo]
         servidor = create_sdk_mcp_server("grupo", tools=ferramentas)
 
         chave = (pv.telefone(self.whatsapp, jid) or jid) if no_privado else ""
