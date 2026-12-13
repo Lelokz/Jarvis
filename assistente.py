@@ -1905,6 +1905,9 @@ class Ciclo:
                 if a["id"] == valor:
                     self.registrador.registrar_estado("pedido_do_grupo", quem=a["quem"], pedido=a["pedido"])
                     self.emissor.emitir("aprovacao", id=a["id"], quem=a["quem"], pedido=a["pedido"])
+                    # 13/12/2026 (fase 4): também por mensagem no WhatsApp dele (sim/não escrito).
+                    if getattr(self, "lado_whats", None) is not None:
+                        self.lado_whats.aprovacao(a)
                     self._falar_pedido_do_grupo(a)
         elif tipo == "executar":
             # Aprovado pelo dono no celular: o Jarvis do PC faz, como um pedido digitado.
@@ -2644,6 +2647,9 @@ def conversar(cfg: config.Config) -> int:
                         return a
                     ligacoes.do_dono = LigacaoDoDono(_nova_da_ligacao, reconhecer)
                     grupo.para_o_dono = lado_whats.atender
+                    # 13/12/2026 (etapa 4): o que ia pro app vira mensagem dela pro WhatsApp dele.
+                    grupo.avisar_o_dono = lado_whats.avisar
+                    ciclo.lado_whats = lado_whats
                     threading.Thread(target=agente_whats.iniciar, daemon=True, name="nova-whats").start()
             proximo_whats = time.monotonic() + cfg.whatsapp.intervalo_s
             proximo_desligar = 0.0
@@ -2689,9 +2695,25 @@ def conversar(cfg: config.Config) -> int:
                     # Os lembretes do número da NOVA (abrir o WhatsApp Business; dia 10, pagar).
                     try:
                         from jarvis.nucleo import lembretes_nova
-                        lembretes_nova.verificar()
+                        lado = getattr(ciclo, "lado_whats", None)
+                        lembretes_nova.verificar(mandar=lado.avisar if lado is not None else None)
                     except Exception as e:
                         print(f"  lembretes da NOVA: {e}", flush=True)
+                    # O limite do Claude e o backup do mês: mensagem no WhatsApp dele (etapa 4).
+                    if getattr(ciclo, "lado_whats", None) is not None:
+                        try:
+                            from jarvis import avisos_whats
+                            # O uso é da conta toda: vale o mais novo entre a NOVA do PC e a do WhatsApp.
+                            uso = {k: max((u.get(k) for u in (agente.uso, ciclo.lado_whats.agente.uso) if u.get(k)),
+                                          key=lambda j: float(j.get("uso") or 0), default={})
+                                   for k in avisos_whats.JANELAS}
+                            for texto in avisos_whats.limite(uso):
+                                ciclo.lado_whats.avisar(texto)
+                            texto = avisos_whats.backup()
+                            if texto:
+                                ciclo.lado_whats.avisar(texto)
+                        except Exception as e:
+                            print(f"  avisos no WhatsApp: {e}", flush=True)
                     # O relógio interno: recados que ele deixou para si mesmo.
                     if not ciclo.em_foco():   # no modo foco, os recados esperam
                         for recado in recados.vencidos(agente.casa / recados.NOME):

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 
 LADO = "whats"
 
@@ -30,7 +31,9 @@ class LadoWhats:
         self.em_audio = False         # ele mandou áudio: a resposta vai em áudio
         self._pergunta = None
         self._entrada: queue.Queue = queue.Queue()
+        self._avisos: queue.Queue = queue.Queue()
         threading.Thread(target=self._laco, daemon=True, name="nova-whats").start()
+        threading.Thread(target=self._laco_avisos, daemon=True, name="nova-whats-avisos").start()
 
     # -- o que chega dele ----------------------------------------------------------
 
@@ -88,6 +91,39 @@ class LadoWhats:
         except Exception:
             return ""
         return f"{numero}@s.whatsapp.net" if numero else ""
+
+    # -- os avisos que iam pro app (13/12/2026, etapa 4) --------------------------------
+
+    def avisar(self, texto: str) -> None:
+        """Um aviso de função pro WhatsApp dele (em segundo plano: quem avisa não espera)."""
+        if texto and texto.strip():
+            self._avisos.put(texto.strip())
+
+    def _laco_avisos(self) -> None:
+        while True:
+            texto = self._avisos.get()
+            try:
+                self.mandar_liberacao(texto, self.persona)
+            except Exception as e:  # noqa: BLE001 - um aviso que falhou não para os outros
+                print(f"  whatsapp (aviso): {e.__class__.__name__}: {e}", flush=True)
+
+    def aprovacao(self, a: dict) -> None:
+        """Um pedido de alguém (grupo, privado, ligação) que espera o sim dele: vai por mensagem,
+        e a resposta escrita dele decide. Respondeu pela voz no PC: a mensagem deixa de valer."""
+        def ir():
+            from jarvis.nucleo import aprovacoes
+            fala = (a.get("fala") or "").strip()
+            texto = f"*Pedido de {a.get('quem') or 'alguém'}*\n{a.get('pedido') or ''}"
+            if fala:
+                texto += f"\n\n{fala}"
+            texto += "\n\nLibero? Responde sim ou não."
+            vale = lambda: any(p["id"] == a["id"] for p in aprovacoes.pendentes())
+            espera = max(0.0, float(a.get("expira_em") or 0) - time.time())
+            sim = self.liberacao.perguntar(texto, a.get("persona") or self.persona, espera, vale)
+            if sim is not None:
+                aprovacoes.responder(a["id"], sim)
+        if self.liberacao is not None:
+            threading.Thread(target=ir, daemon=True, name="nova-whats-aprovacao").start()
 
     def mandar_liberacao(self, texto: str, persona: str) -> bool:
         """A pergunta da liberação, escrita, no privado dele (do número da NOVA)."""

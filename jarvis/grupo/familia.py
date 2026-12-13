@@ -222,7 +222,8 @@ def trava_do_grupo(ferramenta: str, entrada: dict, casa: Path | None = None) -> 
 
 class GrupoFamilia(threading.Thread):
     da_nova = False          # no número próprio da NOVA? (ver __init__)
-    para_o_dono = None       # (jid, persona, msgs): o Léo no privado dela vai pra NOVA completa
+    para_o_dono = None
+    avisar_o_dono = None    # 13/12/2026: (texto) -> manda pro WhatsApp dele (LadoWhats.avisar)       # (jid, persona, msgs): o Léo no privado dela vai pra NOVA completa
     prefixos = PREFIXOS
     _trava_envio = threading.Lock()   # o `ultimo_id` do WhatsApp é um só para todas as conversas
 
@@ -508,7 +509,10 @@ class GrupoFamilia(threading.Thread):
             pass
 
     def _notificar(self, texto: str, titulo: str = "Grupo do WhatsApp") -> None:
-        """Para o dono: notificação no PC e no app (nada de WhatsApp)."""
+        """Para o dono: notificação no PC e, desde 13/12/2026 (fase 4), mensagem da NOVA no
+        WhatsApp dele (`avisar_o_dono`). O arquivo do app fica até o app se aposentar."""
+        if self.avisar_o_dono is not None:
+            self.avisar_o_dono(f"*{titulo}*\n{texto}")
         try:   # o aviso do PC (Linux); sem ele (Windows), o app e a janela avisam do mesmo jeito
             subprocess.run(["notify-send", "-a", "NOVA", "-i", "jarvis-atomo", titulo, texto],
                            check=False, timeout=10)

@@ -55,12 +55,15 @@ def devidos(agora: dt.datetime, estado: dict, pareada: bool) -> tuple[list[tuple
 
 
 def verificar(agora: dt.datetime | None = None, estado_arq: Path = ESTADO, novidades: Path = NOVIDADES,
-              tela: bool = True) -> list[tuple[str, str]]:
+              tela: bool = True, mandar=None) -> list[tuple[str, str]]:
+    """`mandar` (13/12/2026, fase 4): (texto) -> a mensagem da NOVA no WhatsApp dele."""
     agora = agora or dt.datetime.now()
     pareada = (whatsapp_nova.PASTA / "store" / "whatsapp.db").is_file()
     antes = _ler(estado_arq)
     avisos, depois = devidos(agora, antes, pareada)
     for titulo, texto in avisos:
+        if mandar is not None:
+            mandar(f"*{titulo}*\n{texto}")
         if tela:
             try:
                 subprocess.run(["notify-send", "-a", "NOVA", "-i", "jarvis-atomo", titulo, texto],

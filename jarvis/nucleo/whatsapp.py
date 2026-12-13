@@ -231,6 +231,8 @@ class WhatsApp:
                 continue
             if not _conversa_que_avisa(jid, self.avisar_grupos if grupos is None else grupos):
                 continue
+            if self._e_a_nova(jid):
+                continue    # 13/12/2026: o que a NOVA manda pra ele do número dela não é aviso
             grupo = jid.endswith("@g.us")
             novas.append(Mensagem(jid, self._nome(jid, nome), texto or "(mídia)", q, grupo))
         return sorted(novas, key=lambda m: m.quando)
@@ -304,6 +306,30 @@ class WhatsApp:
                 vistos.add(pn)
                 lista.append(Contato(f"{pn}@s.whatsapp.net", n, pn[-4:], pn in self._salvos))
         return lista
+
+    def _e_a_nova(self, jid: str) -> bool:
+        """A conversa dele com o número da NOVA (pelo telefone ou pelo LID dela)."""
+        if self.nova is None or jid.endswith("@g.us"):
+            return False
+        dela = self.nova.ids_proprios()
+        usuario = jid.split("@")[0].split(":")[0]
+        return bool(dela) and (usuario in dela or self._nomes()[0].get(usuario) in dela)
+
+    def ids_proprios(self) -> set[str]:
+        """O telefone e o LID deste número (o aparelho pareado na ponte)."""
+        try:
+            con = sqlite3.connect(f"file:{self.banco_whatsmeow}?mode=ro", uri=True, timeout=5)
+            try:
+                linha = con.execute("select * from whatsmeow_device").fetchone()
+                nomes = [d[0] for d in con.execute("select * from whatsmeow_device").description]
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return set()
+        if not linha:
+            return set()
+        d = dict(zip(nomes, linha))
+        return {str(d[c]).split("@")[0].split(":")[0] for c in ("jid", "lid") if d.get(c)}
 
     def meu_jid(self) -> str:
         """O número do próprio Léo (o chat com ele mesmo): avisos do Jarvis
