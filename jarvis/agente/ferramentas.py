@@ -73,7 +73,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                    lado: str = "pc", pausar_o_pc: Callable[[], None] | None = None,
                    pc_ocupado: Callable[[], bool] | None = None,
                    persona: Callable[[], str] = lambda: "jarvis",
-                   ligar: Callable[[str, str, str, str], str] | None = None):
+                   ligar: Callable[[str, str, str, str], str] | None = None,
+                   investigar=None):
     """`falas_do_pedido()` devolve o que o Léo falou desde que a tarefa começou.
     `chamar_o_opus(motivo)`: passa o pedido do modelo rápido para o forte."""
 
@@ -257,6 +258,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
         ferramentas += [_contatos, _conversa, _mandar] + _ferramentas_de_enquete(
             whatsapp, _ligado, falas_do_pedido, ao_mandar, palco) + _ferramentas_da_pasta(whatsapp)
 
+    if investigar is not None:
+        ferramentas += _ferramentas_da_investigacao(investigar, falas_do_pedido)
     ferramentas += _ferramentas_da_tela(cor_do_cursor, falas_do_pedido, lado, pausar_o_pc,
                                         pc_ocupado or (lambda: False))
     if ajudante is not None:
@@ -766,3 +769,41 @@ def _ferramenta_palco(palco):
             return _texto("Erro no QML, nada apareceu. Corrija e mande de novo:\n" + erro, True)
         return _texto(f"Na tela ({ident}).")
     return _palco_tool
+
+
+def _ferramentas_da_investigacao(investigar, falas_do_pedido) -> list:
+    """O Modo Investigação (13/12/2026): `investigar` = (comecar, como_vai, parar)."""
+    comecar, como_vai, parar = investigar
+
+    @tool("investigar",
+          "MODO INVESTIGAÇÃO: uma investigação A FUNDO, em segundo plano, no Opus: varre a internet (buscas de "
+          "todo jeito, fóruns, vídeos, legendas, busca reversa de imagem, Shazam, páginas antigas), cruza as "
+          "fontes, separa verdade de fake e entrega um relatório com fontes (e imagens/arquivos se ele pedir). "
+          "Também acha o vídeo ORIGINAL de um clipe e quem falou uma frase. SÓ quando ele pedir investigação "
+          "('modo investigação', 'investiga', 'varre a internet', 'Sherlock', 'detetive'): gasta bem mais do "
+          "limite. Pesquisa normal você faz você mesma. `pedido`: completo, com tudo o que ele disse e quer de "
+          "volta (quem lê não viu a conversa); `assunto`: 2 a 6 palavras (vira o nome da pasta); `arquivos`: "
+          "caminhos dos arquivos que ele mandou (clipe, foto, áudio), se tiver. O resultado chega sozinho pra "
+          "ele quando terminar (minutos): diga isso curto, não espere.",
+          {"pedido": str, "assunto": str, "arquivos": list})
+    async def _investigar(args):
+        if not re.search(r"investig|varr|sherlock|detetive|a fundo", normalizar(" ".join(falas_do_pedido()))):
+            return _texto("Ele não pediu investigação: faça uma pesquisa normal (bem feita). Se achar que vale "
+                          "investigar a fundo, pergunte se ele quer o Modo Investigação.", True)
+        pedido = str(args.get("pedido") or "").strip()
+        if not pedido:
+            return _texto("Faltou o pedido.", True)
+        arquivos = [str(a) for a in (args.get("arquivos") or []) if str(a).strip()]
+        r = await asyncio.to_thread(comecar, pedido, str(args.get("assunto") or "").strip(), arquivos)
+        return _texto(r)
+
+    @tool("investigacao_como_vai",
+          "Como está a investigação em andamento (o que está fazendo, há quanto tempo). acao=\"parar\" (só se "
+          "ELE pedir pra parar): ela para de buscar e entrega o que já achou.",
+          {"acao": str})
+    async def _como_vai(args):
+        if str(args.get("acao") or "").strip().lower() == "parar":
+            return _texto(parar())
+        return _texto(como_vai())
+
+    return [_investigar, _como_vai]

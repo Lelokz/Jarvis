@@ -104,6 +104,25 @@ lado.atender(LEO, "friday", [Msg("Léo", "[image ABC123] o que é isso?", None, 
 checa("a foto baixada vai no contexto e o texto sem o código",
       a.pedidos[-1][0] == "o que é isso?" and "/hd/fotos/F1.jpg" in a.pedidos[-1][2], a.pedidos[-1])
 
+print("-- vídeo (13/12/2026): também baixa, pro Modo Investigação --")
+lado.atender(LEO, "friday", [Msg("Léo", "[video XYZ] acha o original desse clipe", None, "V1", "eu", "video")])
+checa("o vídeo baixado vai no contexto, o texto sem o código",
+      a.pedidos[-1][0] == "acha o original desse clipe" and "V1" in a.pedidos[-1][2], a.pedidos[-1])
+
+print("-- a investigação terminou: relatório e arquivos no privado --")
+g.mandadas.clear()
+g.arquivos = []
+_env = g._enviar
+g._enviar = lambda jid, persona, texto, arquivo=None: (g.arquivos.append(arquivo) if arquivo else None) or _env(jid, persona, texto)
+lado.investigacao_pronta({"ok": True, "assunto": "Clipe do Doors", "minutos": 12, "persona": "friday",
+                          "relatorio_whats": "*Achei:* https://youtu.be/x", "resumo": "Achei.", "pasta": "/hd/inv",
+                          "arquivos": ["/hd/inv/entregar/quadro-que-bateu.jpg"]})
+checa("o relatório chega escrito", espera(lambda: any("Investigação: Clipe do Doors" in t and "youtu.be" in t
+                                                      for _j, t in g.mandadas)), g.mandadas)
+checa("e o arquivo junto", espera(lambda: g.arquivos == ["/hd/inv/entregar/quadro-que-bateu.jpg"]), g.arquivos)
+checa("ela lembra (pra ele perguntar depois)", espera(lambda: any("/hd/inv" in t for _q, t in lado._avisados)))
+g._enviar = _env
+
 print("-- pergunta dela: a próxima mensagem dele é a resposta --")
 pergunta = Saida("perguntar", "Esse número não está salvo. Mando mesmo?", opcoes=["Sim", "Não"])
 a.saidas.put(pergunta)

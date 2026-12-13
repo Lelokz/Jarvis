@@ -109,6 +109,8 @@ def precisa_do_leo(ferramenta: str, entrada: dict, memoria: Path) -> str | None:
             return "desbloquear o PC"
         if acao == "ligar":
             return "ligar pra alguém pelo número da NOVA"
+        if acao == "investigar":          # 13/12/2026: roda no Opus, gasta o limite dele
+            return "começar uma investigação (Opus, gasta o limite)"
         if acao == "tela_fazer":           # o cursor dela no PC do Léo (Modo Ajudante)
             return "mexer no PC com o cursor"
         if any(p in acao for p in ("trash", "delete", "remove", "uninstall")):

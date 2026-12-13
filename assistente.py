@@ -1753,6 +1753,20 @@ class Ciclo:
         except Exception:
             pass  # o servidor de som piscou: a janela pede de novo ao abrir os Ajustes
 
+    def investigacao_pronta(self, r: dict) -> None:
+        """O Modo Investigação terminou e ele está no PC: ela conta do jeito dela."""
+        self.registrador.registrar_estado("investigacao_pronta", assunto=r.get("assunto"), ok=r.get("ok"))
+        if r.get("ok"):
+            nota = (f"[O Modo Investigação que ele pediu terminou ({r.get('minutos')} min): {r.get('assunto')}. "
+                    f"Pasta: {r.get('pasta')}. Resumo: {r.get('resumo')} Relatório completo: {r.get('relatorio')}. "
+                    f"Arquivos achados: {', '.join(r.get('arquivos') or []) or 'nenhum'}.] Conte pra ele em "
+                    "poucas frases o que achou e mostre o relatório (resumido, com os links principais e as "
+                    "imagens, se tiver) pra ele ver.")
+        else:
+            nota = (f"[O Modo Investigação sobre {r.get('assunto')} parou com um problema ({r.get('erro', '')}). "
+                    f"O que tinha ficou em {r.get('pasta')}.] Conte pra ele curto.")
+        self._responder(nota, origem="recado")
+
     def do_recado(self, recado: str) -> None:
         """Chegou a hora de um recado que o Jarvis deixou para si mesmo
         (jarvis/nucleo/recados.py): vira um pedido, e ele faz do jeito dele."""
@@ -2333,6 +2347,13 @@ def _montar(cfg: config.Config):
             _partida("WhatsApp NOVA", "conectado" if whatsapp.nova else "não respondeu: grupos no do Léo")
     agente = Agente(cfg.agente, cfg.persona.nome, whatsapp=whatsapp, persona_cfg=cfg.persona)
     agente.cor_friday = cfg.friday.cor if cfg.friday is not None else None
+    # O Modo Investigação (13/12/2026): roda no Opus em segundo plano; o resultado entra numa
+    # fila e o laço principal entrega (PC falado, ou WhatsApp se pediu por lá / está longe).
+    import queue as _fila_mod
+    from jarvis.investigacao.investigador import Investigador
+    investigacoes_prontas: _fila_mod.Queue = _fila_mod.Queue()
+    investigador = Investigador(agente.binario, investigacoes_prontas.put)
+    agente.investigador = investigador
 
     # O Claude Code sobe AQUI, e não no primeiro pedido: o "pronto" tem que
     # ser verdade. A mensagem antes é de propósito (terminal parado sem
@@ -2657,6 +2678,7 @@ def conversar(cfg: config.Config) -> int:
                         a = Agente(_trocar(cfg.agente, modelo="claude-sonnet-5-5", modelo_rapido=""),
                                    cfg.persona.nome, whatsapp=agente.whatsapp, persona_cfg=cfg.persona)
                         a.lado, a.no_ajudante, a.pelo_whats = "cel", False, True
+                        a.investigador = investigador     # o trabalho no Opus; a conversa segue no Sonnet
                         a.cor_friday = agente.cor_friday
                         a.pc_ocupado = lambda: agente.ocupado
                         return a
@@ -2755,6 +2777,15 @@ def conversar(cfg: config.Config) -> int:
                                 ciclo.lado_whats.avisar(texto)
                         except Exception as e:
                             print(f"  avisos no WhatsApp: {e}", flush=True)
+                    # O Modo Investigação terminou: pelo WhatsApp se foi pedido lá ou ele está longe;
+                    # senão ela conta no PC.
+                    while not investigacoes_prontas.empty():
+                        r = investigacoes_prontas.get_nowait()
+                        lado = getattr(ciclo, "lado_whats", None)
+                        if lado is not None and (r.get("origem") == "whats" or ciclo.longe()):
+                            lado.investigacao_pronta(r)
+                        else:
+                            ciclo.investigacao_pronta(r)
                     # O relógio interno: recados que ele deixou para si mesmo.
                     if not ciclo.em_foco():   # no modo foco, os recados esperam
                         for recado in recados.vencidos(agente.casa / recados.NOME):

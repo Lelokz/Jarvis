@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import queue
 import threading
+from pathlib import Path
 import time
 
 LADO = "whats"
@@ -46,12 +47,13 @@ class LadoWhats:
             return      # era o sim/não de uma liberação
         textos, anexos = [], []
         for m in msgs:
-            if m.midia == "image" and m.id:
+            # 13/12/2026: vídeo e documento também (o clipe pro Modo Investigação), não só foto.
+            if m.midia in ("image", "video", "document") and m.id:
                 caminho = self.grupo.whatsapp.baixar(jid, m.id)
                 if caminho:
                     anexos.append(caminho)
             texto = m.texto
-            if texto.startswith("[image"):
+            if texto.startswith(("[image", "[video", "[document")):
                 texto = texto.split("]", 1)[-1].strip()
             if texto:
                 textos.append(texto)
@@ -62,7 +64,8 @@ class LadoWhats:
         voz = self._voz(msgs)
         contexto = ""
         if anexos:
-            contexto = ("[Fotos que ele mandou, já no PC (abra com o Read): " + ", ".join(anexos) + "]")
+            contexto = ("[Arquivos que ele mandou, já no PC (foto: abra com o Read; vídeo, áudio ou documento: "
+                        "o caminho serve pro que ele pedir, inclusive investigar): " + ", ".join(anexos) + "]")
         recentes = [t for q, t in self._avisados if time.time() - q < AVISADOS_S]
         if recentes:
             # 13/12/2026: "responde pra ela que sim" depois de um recado: ela sabe de qual recado se trata.
@@ -70,7 +73,7 @@ class LadoWhats:
                                   "há pouco (a resposta dele pode ser sobre eles; responder a quem mandou = "
                                   "whatsapp_mandar pelo número de vocês, ou ligar se ele pedir):\n"
                                   + "\n---\n".join(recentes) + "]") if p)
-        texto = "\n".join(textos) or "(mandou só a foto)"
+        texto = "\n".join(textos) or "(mandou só o arquivo)"
         self.grupo.whatsapp.digitando(jid)
         if self._pergunta is not None:
             saida, self._pergunta = self._pergunta, None
@@ -117,6 +120,27 @@ class LadoWhats:
                     self._avisados = [(q, t) for q, t in self._avisados if agora - q < AVISADOS_S][-9:] + [(agora, texto)]
             except Exception as e:  # noqa: BLE001 - um aviso que falhou não para os outros
                 print(f"  whatsapp (aviso): {e.__class__.__name__}: {e}", flush=True)
+
+    def investigacao_pronta(self, r: dict) -> None:
+        """O Modo Investigação terminou (13/12/2026): o relatório e os arquivos no privado dele."""
+        def ir():
+            jid = self.jid or self._jid_do_dono()
+            if not jid:
+                return
+            persona = r.get("persona") or self.persona
+            if r.get("ok"):
+                texto = f"*Investigação: {r.get('assunto')}* ({r.get('minutos')} min)\n\n" + (
+                    r.get("relatorio_whats") or r.get("resumo") or "")
+            else:
+                texto = (f"*Investigação: {r.get('assunto')}*\nNão consegui terminar (deu um problema do meu "
+                         "lado). O que eu tinha ficou na pasta da investigação no PC.")
+            self.mandar_liberacao(texto, persona)
+            for arq in r.get("arquivos") or []:
+                self.grupo._enviar(jid, persona, Path(arq).stem.replace("-", " ")[:200], arq)
+            agora = time.time()
+            lembrar = f"{texto[:1500]}\n(pasta da investigação: {r.get('pasta')})"
+            self._avisados = [(q, t) for q, t in self._avisados if agora - q < AVISADOS_S][-9:] + [(agora, lembrar)]
+        threading.Thread(target=ir, daemon=True, name="nova-whats-investigacao").start()
 
     def aprovacao(self, a: dict) -> None:
         """Um pedido de alguém (grupo, privado, ligação) que espera o sim dele: vai por mensagem,

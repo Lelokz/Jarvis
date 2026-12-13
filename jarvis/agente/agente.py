@@ -363,6 +363,7 @@ class Agente:
         # (jarvis/liberacao.py). (texto, persona) -> liberou? None = sem WhatsApp: só barra.
         self.liberar_por_whats = None
         self.ligar_para = None      # (jid, nome, recado, persona) -> str: a NOVA liga (ligacoes_pra_fora)
+        self.investigador = None    # o Modo Investigação (jarvis/investigacao/investigador.py, 13/12/2026)
         self._liberado = False      # ele disse sim: vale até o fim deste pedido
         # Os dois cérebros (config [agente] modelo_rapido): o rápido atende; o
         # pedido pesado ele passa para o forte (ferramenta chamar_o_opus).
@@ -465,6 +466,7 @@ class Agente:
             pc_ocupado=self.pc_ocupado,
             persona=lambda: self.persona,
             ligar=self.ligar_para,
+            investigar=self._investigar_com(),
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()
@@ -505,6 +507,16 @@ class Agente:
             # celular ("JSON message exceeded maximum buffer size", 20/10/2026).
             max_buffer_size=64 * 1024 * 1024,
         )
+
+    def _investigar_com(self):
+        """As três funções do Modo Investigação pra este lado (o resultado volta pro lado que pediu:
+        WhatsApp = mensagem/áudio/ligação dele; PC = falado na tela)."""
+        inv = self.investigador
+        if inv is None:
+            return None
+        origem = "whats" if getattr(self, "pelo_whats", False) else self.lado
+        return (lambda pedido, assunto, arquivos: inv.comecar(pedido, assunto, arquivos, origem, self.persona),
+                inv.como_vai, inv.parar)
 
     def _mostrar(self, titulo: str, texto: str) -> None:
         """13/11: no Modo Voz a janela está escondida; o que ia pra ela vai pro palco."""
