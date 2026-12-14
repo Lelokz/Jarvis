@@ -552,6 +552,8 @@ class Agente:
         # e o cursor ficava sempre azul. A cor vem do assistente (cor_friday).
         if self.persona == "friday" and self.cor_friday:
             return self.cor_friday
+        if self.persona == "capri":
+            return "#ffe14d"   # o amarelo neon da Capri (o mesmo da Janela.qml)
         return "#4da3ff"
 
     def _env_local(self) -> dict[str, str]:
@@ -720,7 +722,10 @@ class Agente:
         agora = dt.datetime.now()
         quem = "" if voz is None else ", " + etiqueta_da_voz(voz)
         # A persona chamada (25/10/2026): sem marca, é o JARVIS.
-        persona = ", FRIDAY" if self.persona == "friday" else ""
+        persona = {"friday": ", FRIDAY", "capri": ", CAPRI"}.get(self.persona, "")
+        if self.persona == "capri" and voz is not None and voz.quem == "outra":
+            # A Capri é SÓ do Léo (14/12/2026): outra voz com ela ativa é atendida pela Friday.
+            persona = ", FRIDAY (a Capri estava ativa, mas esta voz não é a do Léo: responda como a FRIDAY)"
         # O modo jogo (jarvis/monitor/jogo.py): ele está jogando, o pesado vai leve.
         jogando = f", JOGANDO {self.jogo}" if getattr(self, "jogo", None) else ""
         if getattr(self, "code", None) is not None:

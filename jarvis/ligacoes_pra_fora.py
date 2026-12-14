@@ -88,6 +88,8 @@ class Chamador:
             return "Mandei mensagem pra ele. Não deu pra ligar: não achei o número dele."
         if not gastar(agora, self.estado_arq):
             return "Mandei mensagem pra ele. Não liguei: já deu o limite de ligações de hoje."
+        # A ligação ainda não conhece a Capri (14/12/2026): quem liga é a Friday (mesma voz).
+        persona = "friday" if persona == "capri" else persona
         r = self.ligacoes.ligar(jid, persona, motivo, "", dono=True, ao_terminar=self._depois_do_leo)
         return ("Mandei mensagem e estou ligando pra ele agora." if r == "ligando"
                 else f"Mandei mensagem pra ele. A ligação não saiu ({r}).")
@@ -119,6 +121,7 @@ class Chamador:
                 except Exception:
                     pass
                 self.avisar(f"*Ligação pra {nome}*\nPassei o recado." + (f"\n{resumo}" if resumo else ""))
+        persona = "friday" if persona == "capri" else persona   # pros outros a Capri não existe
         r = self.ligacoes.ligar(f"{tel}@s.whatsapp.net", persona, recado, nome, dono=False, ao_terminar=depois)
         if r == "depois":
             return (f"Ligo pra {nome} assim que esta ligação com ele acabar. A resposta chega pra ele por "

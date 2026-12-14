@@ -1,7 +1,7 @@
 """As personas do Léo (09/11/2026): um arquivo por jeito, em jarvis/personas/.
 
-- `persona_jarvis.md` e `persona_friday.md`: o jeito de cada um falando com o
-  Léo (entram nas instruções do agente, sempre).
+- `persona_jarvis.md`, `persona_friday.md` e `persona_capri.md` (14/12/2026): o
+  jeito de cada um falando com o Léo (entram nas instruções do agente, sempre).
 - Os outros (`senhor`, `bebado`, ...) são MODOS que ele liga por voz ("modo
   senhor", "volta ao normal"). O modo escolhido fica num arquivo, porque quem
   troca é o Claude por um comando (outro processo) e o agente lê a cada pedido.
@@ -15,13 +15,30 @@ têm o jeito deles (jarvis/grupo/persona_grupo.md).
 from __future__ import annotations
 
 import os
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 PASTA = Path(__file__).parent
-BASES = ("jarvis", "friday")   # o jeito de cada um, sempre ligado
+BASES = ("jarvis", "friday", "capri")   # o jeito de cada um, sempre ligado
 NORMAL = "normal"              # sem modo
 _DADOS = Path(os.environ.get("JARVIS_DADOS", Path.home() / ".local/share/jarvis"))
+
+
+# A Capri (14/12/2026) é chamada pelo NOME (ainda sem "hey Capri"): "Capri, ...", "oi Capri",
+# "chama a Capri", "... né, Capri?". Falar DELA no meio da frase não chama.
+_CAPRI = r"(?:capri|kapri|capry|caprie|capre)"
+_CHAMA_CAPRI = [
+    re.compile(rf"^\W*(?:(?:oi+e?|ei|hey|hei|e ai|eai|fala|ola|opa|alo|bom dia|boa tarde|boa noite)\W+)*{_CAPRI}\b"),
+    re.compile(rf"\b(?:chama|chamar|chame|quero|queria|passa|cade|vem|volta)\b(?:\s+\w+){{0,3}}?\s+{_CAPRI}\b"),
+    re.compile(rf",\s*{_CAPRI}\W*$"),
+]
+
+
+def chamou_capri(texto: str) -> bool:
+    t = "".join(c for c in unicodedata.normalize("NFD", (texto or "").lower()) if not unicodedata.combining(c))
+    return any(r.search(t.strip()) for r in _CHAMA_CAPRI)
 
 
 def _arquivo_do_modo() -> Path:
@@ -52,7 +69,7 @@ def atual() -> str:
 
 def definir(nome: str) -> str:
     nome = nome.strip().lower().replace("ê", "e")
-    if nome in (NORMAL, "jarvis", "friday", ""):
+    if nome in (NORMAL, *BASES, ""):
         _arquivo_do_modo().unlink(missing_ok=True)
         return NORMAL
     if nome not in modos():

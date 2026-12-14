@@ -39,7 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
-from jarvis import ajustes, config, cronometro, eventos, ligar, microfone, som, tts, wakeword
+from jarvis import ajustes, config, cronometro, eventos, ligar, microfone, personas, som, tts, wakeword
 from jarvis.agente import sessoes
 from jarvis.agente.agente import Agente, ErroDoAgente, Saida
 from jarvis.agente.avisos import AvisosWhatsApp
@@ -381,7 +381,8 @@ class Ciclo:
         # As duas personas (25/10/2026): "hey Friday" troca a voz, as frases
         # fixas e a marca no pedido; "hey Jarvis" volta. Sem a Friday no
         # config (ou sem a voz dela), fica tudo como antes.
-        self._vozes = {"jarvis": voz, "friday": voz_friday or voz}
+        # A Capri (14/12/2026) usa a voz da Friday por enquanto (a dela ainda não ficou boa).
+        self._vozes = {"jarvis": voz, "friday": voz_friday or voz, "capri": voz_friday or voz}
         self.persona = "jarvis"
         self.registrador = registrador
         self.portao = portao
@@ -430,6 +431,8 @@ class Ciclo:
         """As frases fixas da persona ativa ("Pois não?" ou "Oi, chefinho!")."""
         if self.persona == "friday" and self.cfg.persona_friday is not None:
             return self.cfg.persona_friday
+        if self.persona == "capri" and self.cfg.persona_capri is not None:
+            return self.cfg.persona_capri
         return self.cfg.persona
 
     def trocar_persona(self, nome: str) -> None:
@@ -437,6 +440,8 @@ class Ciclo:
         Claude. Avisa a janela e o app (a cor do átomo)."""
         if nome == "friday" and self.cfg.friday is None:
             nome = "jarvis"
+        if nome == "capri" and self.cfg.persona_capri is None:
+            return
         mudou = nome != self.persona
         self.persona = nome
         self.voz = self._vozes.get(nome, self._vozes["jarvis"])
@@ -1072,6 +1077,10 @@ class Ciclo:
                 return
         self._mudar_estado("pensando")
         self.emissor.emitir("voce_disse", texto=texto, origem=origem)
+        # A Capri (14/12/2026): chamada pelo nome, e SÓ pelo Léo. A voz de outra pessoa
+        # dizendo "Capri" não troca nada (digitado ou fala curta valem como ele).
+        if personas.chamou_capri(texto) and (voz is None or voz.quem != "outra"):
+            self.trocar_persona("capri")
 
         # 1. A resposta a uma pergunta dele (permissão, dúvida).
         if self._pergunta is not None:
@@ -2662,13 +2671,13 @@ def conversar(cfg: config.Config) -> int:
                                      transcrever=transcritor.transcrever_mensagem,
                                      # A resposta em áudio: a mesma voz do PC, de cada um.
                                      falar=lambda p, t: voz_no_whats.gravar(
-                                         voz_friday if p == "friday" and voz_friday else voz, t))
+                                         voz_friday if p in ("friday", "capri") and voz_friday else voz, t))
                 grupo.start()
                 # As ligações (14/11/2026): só no número próprio da NOVA (a ponte dela atende).
                 if agente.whatsapp.nova is not None:
                     from jarvis.grupo.ligacao import Ligacoes
                     ligacoes = Ligacoes(grupo, transcritor.transcrever_mensagem,
-                                        lambda p: voz_friday if p == "friday" and voz_friday else voz)
+                                        lambda p: voz_friday if p in ("friday", "capri") and voz_friday else voz)
                     ligacoes.start()
                     # 12/12/2026 (fase 4): o Léo no privado dela = a NOVA completa, sempre no Sonnet.
                     from dataclasses import replace as _trocar

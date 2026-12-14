@@ -168,6 +168,8 @@ class Config:
     raiz: Path
     friday: Friday | None = None
     persona_friday: Persona | None = None
+    # A Capri (14/12/2026): 3ª persona, só do Léo. As frases de função dela.
+    persona_capri: Persona | None = None
 
     @property
     def dir_vozes(self) -> Path:
@@ -218,7 +220,7 @@ def _montar(nome: str, classe: type, bruto: dict[str, Any]) -> Any:
 
 
 # Seções que podem faltar (um config.toml antigo continua valendo).
-_OPCIONAIS = {"friday": Friday, "persona_friday": Persona}
+_OPCIONAIS = {"friday": Friday, "persona_friday": Persona, "persona_capri": Persona}
 
 
 def carregar(caminho: Path | None = None) -> Config:

@@ -52,6 +52,8 @@ def _caminho(ident: str) -> Path | None:
         return PASTA / "whatsapp.md"
     if ident == "guardado":
         return PASTA / "guardado.md"
+    if ident == "capri":   # o que é só entre a Capri e o Léo (14/12/2026)
+        return PASTA / "capri.md"
     tipo, _, nome = ident.partition(":")
     if not _ID.fullmatch(nome) or nome in (".", ".."):
         return None
@@ -99,6 +101,8 @@ def listar() -> list[dict]:
         saida.append(_item("whatsapp", PASTA / "whatsapp.md", "whatsapp", "WhatsApp: o que me avisar"))
     if (PASTA / "guardado.md").exists():   # o que o anotador guardou sozinho (14/11/2026)
         saida.append(_item("guardado", PASTA / "guardado.md", "guardado", "Coisas que eu guardei"))
+    if (PASTA / "capri.md").exists():
+        saida.append(_item("capri", PASTA / "capri.md", "personas", "Capri") | {"titulo": "Capri (só nossa)"})
     if GRUPOS.is_dir():
         for arq in sorted(GRUPOS.glob("*/memoria.md")):
             saida.append(_item(f"grupo:{arq.parent.name}", arq, "grupo", f"Grupo {arq.parent.name}"))

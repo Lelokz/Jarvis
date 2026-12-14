@@ -108,6 +108,24 @@ Tudo no `config.toml` (`[persona]`), nada chumbado no código.
   "Hey Friday" chama ela. Cor do átomo dela: laranja ou rosa, o Léo escolhe junto
   com a voz.
 
+**A terceira persona: Capri (14/12/2026, etapas 1–3 feitas).** A Capri do
+Cyberpunk: Edgerunners 2, SÓ do Léo e nunca liberada pra ninguém.
+- **Jeito:** `jarvis/personas/persona_capri.md` (o Léo lê e edita). "Friday 2.0
+  sem a parte de namorada": extrovertida, topa tudo, dá ideia, piadista,
+  implicante, safadinha de brincadeira. Regras dela em `persona.md` (### CAPRI).
+- **Chamar:** pelo nome ("Capri, ...", "chama a Capri", "..., Capri?"), depois de
+  "hey Jarvis"/"hey Friday" (`personas.chamou_capri`). Outra voz dizendo
+  "Capri" não troca; se ela estiver ativa e falar outra voz, o cabeçalho manda
+  responder como Friday. "Hey Capri" próprio é a etapa 4 (ainda não existe).
+- **WhatsApp:** só no privado dele (conferido pelo número), com `♑ Capri:`.
+  Fora de `PREFIXOS` de propósito: grupos e outros contatos só conhecem Jarvis
+  e Friday. Mensagem ou ligação dela pra outra pessoa sai como Friday.
+- **Acesso total:** com a voz dele faz direto; só pergunta antes do que não tem
+  volta ou parece importante. **Memória dela:** `memorias/capri.md` (aba Memórias).
+- **Voz:** a da Friday, por enquanto (a clonada ficou pra depois, decisão dele).
+  **Cor:** amarelo neon `#ffe14d`, provisória até a barra/avatar (etapa 5).
+- Teste: `./contido.sh .venv/bin/python testes/testar_capri.py`.
+
 ---
 
 ## 4. Como funciona

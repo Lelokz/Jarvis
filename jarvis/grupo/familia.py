@@ -36,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
-from jarvis import ajustes
+from jarvis import ajustes, personas
 from jarvis.agente import travas
 from jarvis.nucleo import aprovacoes, recados
 from jarvis.nucleo.atalhos import normalizar
@@ -50,8 +50,11 @@ from jarvis.grupo import privado as pv
 # quando precisa (enviadas.precisa_do_nome), não em toda mensagem.
 PREFIXOS = {"jarvis": "❄️ Jarvis:", "friday": "🌸 Friday:"}
 PREFIXOS_ANTIGOS = {"jarvis": "🤖 Jarvis:", "friday": "💜 Friday:"}   # o que já foi mandado assim
-TODOS_OS_PREFIXOS = tuple(PREFIXOS.values()) + tuple(PREFIXOS_ANTIGOS.values())
-NOMES = {"jarvis": "Jarvis", "friday": "Friday"}
+# A Capri (14/12/2026) só fala no privado DO LÉO: fora de PREFIXOS de propósito (os grupos e os
+# outros só conhecem Jarvis e Friday), mas o nome dela é reconhecido como mensagem do bot.
+PREFIXO_CAPRI = {"capri": "♑ Capri:"}
+TODOS_OS_PREFIXOS = tuple(PREFIXOS.values()) + tuple(PREFIXOS_ANTIGOS.values()) + tuple(PREFIXO_CAPRI.values())
+NOMES = {"jarvis": "Jarvis", "friday": "Friday", "capri": "Capri"}
 PERSONA = Path(__file__).with_name("persona_grupo.md")          # as regras, iguais para os dois
 PERSONA_PRIVADO = Path(__file__).with_name("persona_privado.md")   # o privado do número dela (14/11)
 JEITO = {p: Path(__file__).with_name(f"jeito_{p}.md") for p in PREFIXOS}   # o jeito de falar de cada um
@@ -138,7 +141,7 @@ def de_bot(texto: str) -> bool:
 
 
 def persona_do_prefixo(texto: str) -> str | None:
-    for tabela in (PREFIXOS, PREFIXOS_ANTIGOS):
+    for tabela in (PREFIXOS, PREFIXOS_ANTIGOS, PREFIXO_CAPRI):
         for p, pre in tabela.items():
             if texto.startswith(pre):
                 return p
@@ -390,7 +393,8 @@ class GrupoFamilia(threading.Thread):
     def _com_nome(self, jid: str, persona: str, texto: str, com_nome: bool = False) -> str:
         """O "🌸 Friday:" na frente, só quando precisa (06/12/2026, o Léo: "a pessoa já sabe")."""
         if com_nome or enviadas.precisa_do_nome(jid, persona):
-            return f"{self.prefixos[persona]} {texto.strip()}".strip()
+            # A Capri não está nos prefixos (só no privado dele: ver PREFIXO_CAPRI).
+            return f"{self.prefixos.get(persona) or PREFIXO_CAPRI[persona]} {texto.strip()}".strip()
         return texto.strip()
 
     def _enviar(self, jid: str, persona: str, texto: str, arquivo: str | None = None) -> tuple[bool, str]:
@@ -798,10 +802,16 @@ class GrupoFamilia(threading.Thread):
         persona = pv.escolher_persona(chamou(" ".join(m.texto for m in novas)), chave)
         # 12/12/2026 (fase 4): o próprio Léo, conferido pelo NÚMERO: a NOVA completa (lado_whats.py).
         if self.para_o_dono is not None and self.whatsapp.e_o_dono(jid):
+            # A Capri (14/12/2026): só aqui, no privado dele, chamada pelo nome; fica até ele
+            # chamar o Jarvis ou a Friday.
+            if personas.chamou_capri(" ".join(m.texto for m in novas)):
+                persona = "capri"
             self.para_o_dono(jid, persona, novas)
             pv.guardar_estado(chave, jid=jid, nome=self._dono(), persona=persona, apresentada=True,
                               ultima=time.time())
             return
+        if persona not in PREFIXOS:
+            persona = "friday"   # a Capri só existe no privado do Léo
         agora = time.time()
         feitas = self._chamadas.setdefault(jid, deque())
         while feitas and feitas[0] < agora - 3600:

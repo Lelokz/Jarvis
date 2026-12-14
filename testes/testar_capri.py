@@ -1,0 +1,164 @@
+"""A Capri, 3ª persona SÓ do Léo (14/12/2026): chamada pelo nome, com a voz dele; outra voz
+não troca; no WhatsApp só no privado dele; pros outros quem assina é a Friday. Tudo falso:
+nada de WhatsApp, voz ou Claude de verdade.
+
+    ./contido.sh .venv/bin/python testes/testar_capri.py
+"""
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RAIZ))
+
+import assistente  # noqa: E402
+from jarvis import config, memorias, personas  # noqa: E402
+from jarvis.agente import agente as A  # noqa: E402
+from jarvis.grupo import familia  # noqa: E402
+from jarvis.nucleo import memoria_viva  # noqa: E402
+from jarvis.quem_fala import Voz  # noqa: E402
+
+ok = falhou = 0
+
+
+def checa(nome, cond, detalhe=""):
+    global ok, falhou
+    if cond:
+        ok += 1
+        print(f"  PASSOU  {nome}", flush=True)
+    else:
+        falhou += 1
+        print(f"  FALHOU  {nome}  {detalhe}", flush=True)
+
+
+LEO = Voz("leo", 0.8, 3.0)
+OUTRA = Voz("outra", 0.2, 3.0)
+
+
+def main() -> int:
+    print("-- chamar pelo nome --")
+    for frase in ("Capri, abre o jogo", "oi Capri", "Cápri, tudo bem?", "E aí, Capri!", "chama a Capri",
+                  "quero falar com a Capri", "cadê a Capri?", "tudo certo, né, Capri?", "Caprí"):
+        checa(f"chama: {frase!r}", personas.chamou_capri(frase))
+    for frase in ("a Capri é muito legal", "eu vi o anime da Capri ontem", "abre o capricho",
+                  "meu signo é capricórnio", "hey Jarvis, abre o Spotify", ""):
+        checa(f"não chama: {frase!r}", not personas.chamou_capri(frase))
+
+    print("-- o jeito e as regras dela no cérebro --")
+    checa("o arquivo de personalidade existe", (RAIZ / "jarvis/personas/persona_capri.md").is_file())
+    checa("a personalidade entra nas instruções", "Persona: capri" in personas.para_instrucoes())
+    checa("'capri' não é um modo (é base)", "capri" not in personas.modos())
+    regras = (RAIZ / "jarvis/agente/persona.md").read_text()
+    checa("as regras: só do Léo, acesso total, memória dela", "### CAPRI" in regras and "Só do {usuario}" in regras
+          and "Acesso total" in regras and "{memorias}/capri.md" in regras)
+    cfg = config.carregar(RAIZ / "config.toml")
+    checa("as frases de função dela no config", cfg.persona_capri is not None and cfg.persona_capri.nome == "Capri")
+
+    print("-- o cabeçalho do pedido --")
+    memoria_viva.gravar_depois = lambda *a, **k: None
+    ag = A.Agente(cfg.agente, cfg.persona.nome, persona_cfg=cfg.persona)
+    mandadas = []
+    ag._enviar = lambda m: m
+    ag._rodar = lambda m, *a, **k: mandadas.append(m)
+    ag.persona = "capri"
+    ag.pedir("abre o jogo", "voz", voz=LEO)
+    cab = mandadas[-1].splitlines()[0]
+    checa("com a voz dele: CAPRI", ", CAPRI" in cab and "FRIDAY" not in cab, cab)
+    ag.ocupado = False
+    ag.pedir("abre o jogo", "voz", voz=OUTRA)
+    cab = mandadas[-1].splitlines()[0]
+    checa("com OUTRA voz: quem responde é a FRIDAY", "FRIDAY" in cab and ", CAPRI" not in cab, cab)
+    ag.ocupado = False
+    ag.pedir("abre o jogo", "digitado", voz=None)
+    checa("digitado (é ele): CAPRI", ", CAPRI" in mandadas[-1].splitlines()[0])
+    checa("o cursor dela tem cor própria", ag._cor_do_cursor() == "#ffe14d")
+
+    print("-- a voz do PC: trocar pelo nome --")
+    c = assistente.Ciclo.__new__(assistente.Ciclo)
+    trocas = []
+    c.trocar_persona = lambda nome: trocas.append(nome)
+    c._mudar_estado = lambda e: None
+    c.emissor = types.SimpleNamespace(emitir=lambda *a, **k: None)
+    c.registrador = types.SimpleNamespace(registrar_estado=lambda *a, **k: None)
+    respondeu = []
+    c.agente = types.SimpleNamespace(code=None, responder=lambda *a: respondeu.append(a))
+    def fala(texto, voz):   # com uma pergunta pendente o _responder para no passo 1 (nada de Claude)
+        c._pergunta = (types.SimpleNamespace(texto="?"), None)
+        c._responder(texto, origem="voz", voz=voz)
+    fala("Capri, abre o jogo", LEO)
+    checa("a voz dele chamou: vira a Capri", trocas == ["capri"], trocas)
+    fala("Capri, abre o jogo", OUTRA)
+    checa("OUTRA voz chamando a Capri: não troca", trocas == ["capri"], trocas)
+    fala("Capri", Voz("curta", 0.0, 0.5))
+    checa("fala curta demais (sem dar pra reconhecer): troca", trocas == ["capri", "capri"], trocas)
+    fala("a Capri é legal", LEO)
+    checa("falar DELA não troca", len(trocas) == 2, trocas)
+
+    c2 = assistente.Ciclo.__new__(assistente.Ciclo)
+    c2.cfg = cfg
+    c2.persona = "jarvis"
+    c2._vozes = {"jarvis": "VOZ-JARVIS", "friday": "VOZ-FRIDAY", "capri": "VOZ-FRIDAY"}
+    c2.agente = types.SimpleNamespace(persona="jarvis")
+    c2.registrador = types.SimpleNamespace(registrar_estado=lambda *a, **k: None)
+    c2.emitir_cerebro = lambda: None
+    assistente.Ciclo.trocar_persona(c2, "capri")
+    checa("trocou: persona, agente e a voz da Friday", c2.persona == "capri" and c2.agente.persona == "capri"
+          and c2.voz == "VOZ-FRIDAY")
+    checa("as frases de função são as dela", assistente.Ciclo.persona_cfg.fget(c2).nome == "Capri")
+
+    print("-- WhatsApp: só no privado dele --")
+    checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
+    checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")
+          and familia.persona_do_prefixo("♑ Capri: oi") == "capri")
+    checa("'Capri' não é chamado de persona nos grupos", familia.chamou("Capri, oi") == [])
+    g = familia.GrupoFamilia.__new__(familia.GrupoFamilia)
+    from jarvis.grupo import enviadas
+    antes = enviadas.precisa_do_nome
+    enviadas.precisa_do_nome = lambda jid, persona: True
+    try:
+        checa("no privado dele, a resposta sai com o nome dela", g._com_nome("x", "capri", "oi") == "♑ Capri: oi")
+    finally:
+        enviadas.precisa_do_nome = antes
+    fonte = (RAIZ / "jarvis/grupo/familia.py").read_text()
+    i = fonte.index("if self.para_o_dono is not None and self.whatsapp.e_o_dono(jid):")
+    dono, resto = fonte[i:i + 600], fonte[i:i + 1500]
+    checa("o dono (pelo número) chamando 'Capri' vira a Capri", "chamou_capri" in dono and 'persona = "capri"' in dono)
+    checa("qualquer outro: nunca a Capri (vira Friday)", 'if persona not in PREFIXOS:\n            persona = "friday"' in resto)
+
+    print("-- pros outros, quem assina é a Friday --")
+    from jarvis.agente import ferramentas
+    enviados = []
+
+    class Nova:
+        ultimo_id = "1"
+        def _jids_da_pessoa(self, jid): return [jid]
+        def enviar(self, jid, texto, arquivo=None):
+            enviados.append(texto)
+            return True, ""
+    antes = enviadas.precisa_do_nome
+    enviadas.precisa_do_nome = lambda jid, persona: True
+    anotar, confirmar = enviadas.anotar, enviadas.confirmar
+    enviadas.anotar = lambda *a, **k: "k"
+    enviadas.confirmar = lambda *a, **k: None
+    try:
+        ferramentas._pela_nova(Nova(), "555@s.whatsapp.net", "oi", None, "capri")
+    finally:
+        enviadas.precisa_do_nome, enviadas.anotar, enviadas.confirmar = antes, anotar, confirmar
+    checa("mensagem pros outros com a Capri ativa: assina Friday", enviados and enviados[-1].startswith("🌸 Friday:"),
+          enviados)
+    from jarvis import ligacoes_pra_fora as L
+    fonte = Path(L.__file__).read_text()
+    checa("ligação (pra ele ou pros outros) sai como Friday", fonte.count('"friday" if persona == "capri"') == 2)
+
+    print("-- a memória dela --")
+    checa("aparece na aba Memórias", any(m["id"] == "capri" for m in memorias.listar()))
+    checa("e dá pra abrir e editar", memorias._caminho("capri") == memorias.PASTA / "capri.md")
+
+    print(f"\n{ok} passaram, {falhou} falharam")
+    return 1 if falhou else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

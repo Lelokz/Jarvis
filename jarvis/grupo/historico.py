@@ -128,7 +128,7 @@ class Puxador:
                         texto = texto[len(pre):].strip()
                 # Deles, sem o nome na frente (06/12/2026).
                 bot = enviadas.de_quem(mandadas, str(i or ""), c or "", self.whatsapp._quando(t).timestamp())
-                nome = {"jarvis": "Jarvis", "friday": "Friday"}.get(bot, nome)
+                nome = {"jarvis": "Jarvis", "friday": "Friday", "capri": "Capri"}.get(bot, nome)
             else:
                 if chave not in nomes:
                     nomes[chave] = self.quem(s or "", bool(eu), "")

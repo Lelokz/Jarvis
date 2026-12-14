@@ -58,6 +58,23 @@ whats_chegou_sem_texto = "Mensagem de {nome} no WhatsApp!"
 whats_varias = "{nome} mandou {n} mensagens! A última: {texto}"
 whats_oferta = "Quer responder?"
 
+[persona_capri]
+# A Capri (14/12/2026): 3ª persona, SÓ do Léo (chamada pelo nome, com a voz dele).
+# Por enquanto fala com a voz da Friday. Jeito: jarvis/personas/persona_capri.md.
+nome = "Capri"
+saudacao = "Oi, Léo!"
+indo_dormir = "Fui!"
+parei = "Parei!"
+limite_acabou = "Aff, meu limite do Claude acabou. Volta {hora}, daqui a {falta}."
+limite_acabou_sem_hora = "Aff, meu limite do Claude acabou. Ainda não sei quando volta."
+sem_internet = "Tô sem internet! Pausar, voltar e o volume ainda funcionam; o resto espera a internet voltar."
+cerebro_falhou = "Não consegui falar com o Claude agora. Tenta de novo?"
+sem_conta = "Ainda não tô ligada a nenhuma conta do Claude! Abre o terminal, roda claude e entra com a tua conta."
+whats_chegou = "{nome} mandou: {texto}"
+whats_chegou_sem_texto = "Mensagem de {nome} no WhatsApp!"
+whats_varias = "{nome} mandou {n} mensagens! A última: {texto}"
+whats_oferta = "Quer responder?"
+
 [midia]
 # mpv toca só o áudio (sem janela); o navegador entra quando você diz
 # "no YouTube". Medido: o yt-dlp do apt resolve a busca mas falha ao extrair

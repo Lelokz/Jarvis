@@ -30,7 +30,7 @@ Item {
     readonly property bool modoVoz: vozAtiva && !digitando && campo.text === "" && anexos.length === 0
     readonly property color corVoz: tema.corDoEstado(estado)
     onEstadoChanged: if (estado === "dormindo") digitando = false
-    readonly property string nomePersona: persona === "friday" ? "Friday" : "Jarvis"
+    readonly property string nomePersona: persona === "friday" ? "Friday" : persona === "capri" ? "Capri" : "Jarvis"
     signal enviar(string texto)
     signal enviarComAnexos(string texto, var arquivos)
     signal avisar(string texto)

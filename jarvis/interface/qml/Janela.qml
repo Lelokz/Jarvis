@@ -60,8 +60,10 @@ Window {
     Tema {
         id: tema
         // Cada persona tem a sua cor: a Friday a dela (rosa, do config), o
-        // Jarvis o azul. (A "Cor de destaque" saiu na beta 0.10.0.)
-        persona: janela.persona === "friday" && janela.corPersona !== "" ? janela.corPersona : "#4da3ff"
+        // Jarvis o azul. (A "Cor de destaque" saiu na beta 0.10.0.) A Capri
+        // (14/12/2026) o amarelo neon, provisório até a barra dela (etapa 5).
+        persona: janela.persona === "capri" ? "#ffe14d"
+                 : janela.persona === "friday" && janela.corPersona !== "" ? janela.corPersona : "#4da3ff"
         claro: !!(janela.ajustes && janela.ajustes.tema === "claro")
     }
 
@@ -1464,7 +1466,7 @@ Window {
         estado: interno.estado
         nivelMic: interno.nivel
         corPersona: tema.persona
-        nomePersona: janela.persona === "friday" ? "FRIDAY" : "JARVIS"
+        nomePersona: janela.persona === "friday" ? "FRIDAY" : janela.persona === "capri" ? "CAPRI" : "JARVIS"
         onFechar: janela.sairDoAjudante()
     }
     // O palco (13/11/2026): o que ela desenha na tela do Léo no Modo Ajudante.

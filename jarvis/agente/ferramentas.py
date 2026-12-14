@@ -39,7 +39,8 @@ def _pela_nova(nova, jid: str, texto: str, arquivo: str | None, persona: str) ->
     disse. Anotado em todos os jids da pessoa (telefone e LID)."""
     from jarvis.grupo import enviadas
     from jarvis.grupo.familia import PREFIXOS
-    persona = persona if persona in PREFIXOS else "jarvis"
+    # A Capri é só do Léo (14/12/2026): pros outros, quem assina é a Friday (a voz também é a dela).
+    persona = persona if persona in PREFIXOS else ("friday" if persona == "capri" else "jarvis")
     jids = nova._jids_da_pessoa(jid) or [jid]
     if texto and enviadas.precisa_do_nome(jids[0], persona):
         texto = f"{PREFIXOS[persona]} {texto}"
@@ -251,6 +252,7 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                     return _texto("Faltou o jid ou o recado.", True)
                 quem = str(args.get("quem") or "").strip().lower()
                 quem = quem if quem in ("jarvis", "friday") else persona()
+                quem = "friday" if quem == "capri" else quem   # ligação pros outros: a Capri não existe pra eles
                 r = await asyncio.to_thread(ligar, jid, str(args.get("nome") or ""), recado, quem)
                 return _texto(r)
             ferramentas.append(_ligar)
