@@ -46,6 +46,11 @@ def main() -> int:
     if cfg.friday is not None:
         modelos["friday"] = cfg.dir_modelos_wake / f"{cfg.friday.modelo_wake}.onnx"
         limiares["friday"] = cfg.friday.limiar
+    if cfg.capri is not None and cfg.capri.ligada:
+        caminho_capri = cfg.dir_modelos_wake / f"{cfg.capri.modelo_wake}.onnx"
+        if caminho_capri.is_file():
+            modelos["capri"] = caminho_capri
+            limiares["capri"] = cfg.capri.limiar
     modelo = wakeword.carregar_modelo(list(modelos.values()), cfg.dir_modelos_wake)
     nomes = {caminho.stem: quem for quem, caminho in modelos.items()}
 

@@ -159,6 +159,47 @@ def main() -> int:
     from jarvis import ajudante as _aj
     checa("o gancho do ajudante está no ciclo", "_aj.AO_MIRAR = self._capri_mira" in (RAIZ / "assistente.py").read_text())
 
+    print("-- 15/12: mandou dormir = ela SAI da tela (não fica comentando sozinha) --")
+    trocas = []
+    for motivo, sai in (("você pediu", True), ("fechou a barra", True), ("botão parar", True),
+                        ("8 s sem fala", False)):
+        c4 = assistente.Ciclo.__new__(assistente.Ciclo)
+        c4.persona = "capri"
+        c4.trocar_persona = lambda nome, c=c4: (trocas.append(nome), setattr(c, "persona", nome))
+        c4._contabilizar = lambda: None
+        c4.ww = c4.vad = types.SimpleNamespace(reiniciar=lambda: None)
+        c4._mudar_estado = lambda e: None
+        c4.emissor = types.SimpleNamespace(emitir=lambda *a, **k: None)
+        c4.registrador = types.SimpleNamespace(registrar_estado=lambda *a, **k: None)
+        c4._anotar = lambda: None
+        assistente.Ciclo.dormir(c4, motivo)
+        checa(f"dormiu ({motivo}): {'sai da tela' if sai else 'continua (só silêncio)'}",
+              (c4.persona == "jarvis") is sai, c4.persona)
+        checa(f"  e os olhos {'param' if sai else 'seguem'}",
+              (c4.persona == "capri") is not sai)
+
+    print("-- 'Hey Capri' (modelo próprio): acorda a Capri; outra voz vira Friday --")
+    c5 = assistente.Ciclo.__new__(assistente.Ciclo)
+    c5.cfg = types.SimpleNamespace(friday=types.SimpleNamespace(ligada=True, modelo_wake="hey_friday_comunidade"),
+                                   capri=types.SimpleNamespace(ligada=True, modelo_wake="hey_capri"))
+    escolhas = []
+    c5.trocar_persona = lambda nome: (escolhas.append(nome), setattr(c5, "persona", nome))
+    for rotulo, quem in (("hey_capri", "capri"), ("hey_friday_comunidade", "friday"), ("hey_jarvis_v0.1", "jarvis")):
+        c5.ww = types.SimpleNamespace(ultimo_rotulo=rotulo, fechar_pendente=lambda: None)
+        c5._contabilizar = lambda: None
+        c5.despertares = 0
+        c5.emissor = types.SimpleNamespace(emitir=lambda *a, **k: None)
+        c5.registrador = types.SimpleNamespace(registrar_estado=lambda *a, **k: None)
+        try:
+            assistente.Ciclo.acordar(c5, 0.9)
+        except Exception:  # noqa: BLE001 - o resto do acordar (áudio, VAD) não importa aqui
+            pass
+        checa(f"{rotulo} acorda {quem}", escolhas and escolhas[0] == quem, escolhas)
+        escolhas.clear()
+    fonte_a = (RAIZ / "assistente.py").read_text()
+    checa("'Hey Capri' na voz de outra pessoa: quem atende é a Friday",
+          'voz.quem == "outra"' in fonte_a and 'self.trocar_persona("friday")' in fonte_a and "_acordou_capri" in fonte_a)
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

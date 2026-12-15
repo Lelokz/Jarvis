@@ -100,6 +100,15 @@ class Friday:
 
 
 @dataclass(frozen=True)
+class Capri:
+    """"Hey Capri" (15/12/2026): modelo treinado aqui (rascunho/hey-capri),
+    no mesmo detector do "hey Jarvis"/"hey Friday". Só a voz do Léo vira Capri."""
+    ligada: bool
+    modelo_wake: str
+    limiar: float
+
+
+@dataclass(frozen=True)
 class Ciclo:
     janela_s: float
 
@@ -170,6 +179,7 @@ class Config:
     persona_friday: Persona | None = None
     # A Capri (14/12/2026): 3ª persona, só do Léo. As frases de função dela.
     persona_capri: Persona | None = None
+    capri: Capri | None = None
 
     @property
     def dir_vozes(self) -> Path:
@@ -220,7 +230,8 @@ def _montar(nome: str, classe: type, bruto: dict[str, Any]) -> Any:
 
 
 # Seções que podem faltar (um config.toml antigo continua valendo).
-_OPCIONAIS = {"friday": Friday, "persona_friday": Persona, "persona_capri": Persona}
+_OPCIONAIS = {"friday": Friday, "persona_friday": Persona, "persona_capri": Persona,
+              "capri": Capri}
 
 
 def carregar(caminho: Path | None = None) -> Config:

@@ -169,7 +169,10 @@ def main() -> int:
         print("-- chamou a Capri: ela aparece sentada na borda da janela ativa --")
         ev(ev="cerebro", persona="capri", cor_persona="", modelo="auto", esforco="medium")
         ev(ev="estado", estado="ouvindo")
-        colher(2.0)
+        fim_espera = time.monotonic() + 8  # PC carregado: espera ela entrar de verdade
+        while time.monotonic() < fim_espera and "NOVA · Capri (pegar)" not in mapeadas():
+            colher(0.3)
+        colher(0.5)
         v = mapeadas()
         checa("a Capri está na tela", "NOVA · Capri (pegar)" in v, list(v))
         checa("e a barra NÃO abre (ela fala pelo balão)", "NOVA · Modo Voz" not in v, list(v))
@@ -243,6 +246,24 @@ def main() -> int:
             checa("achou o pegador pra agarrar", False, mapeadas())
         colher(3.5)
         foto(saida / "09-voltou-pra-janela.png")
+
+        print("-- 15/12: arrasto BRUSCO (rajadas sem pausa, como no PC carregado): nunca cai pra sempre --")
+        p = mapeadas().get("NOVA · Capri (pegar)")
+        if p:
+            gx, gy = p[0] + p[2] // 2, p[1] + p[3] // 3
+            xtest.fake_input(d, X.MotionNotify, x=gx, y=gy); d.sync(); time.sleep(0.2)
+            xtest.fake_input(d, X.ButtonPress, 1); d.sync(); time.sleep(0.1)
+            for i in range(400):  # sem pausa nenhuma: vários movimentos no mesmo milissegundo
+                xtest.fake_input(d, X.MotionNotify, x=200 + (i * 97) % 1500, y=100 + (i * 53) % 700)
+            d.sync(); time.sleep(0.4)
+            xtest.fake_input(d, X.ButtonRelease, 1); d.sync()
+            colher(4.5)
+            foto(saida / "09b-depois-do-arrasto-brusco.png")
+            o = onde()
+            checa("arrasto brusco: terminou apoiada (sem cair pra sempre)", apoiada(o, [jan_codigo, jan_pasta]), o)
+            p2 = mapeadas().get("NOVA · Capri (pegar)")
+            checa("arrasto brusco: o pegador voltou pro tamanho dela", p2 is not None and p2[2] < 200, p2)
+        colher(1.0)
 
         print("-- a ativa vira a maximizada: ela vai pra beira da barra de tarefas --")
         jan_codigo["ativa"] = False; jan_brave["ativa"] = True

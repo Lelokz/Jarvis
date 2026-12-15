@@ -209,6 +209,14 @@ Window {
         atualizarUso()
         var quer = querAparecer()
         if (!ativa && st !== "fora") { st = "fora"; gl = 0; colapso = 0; return }
+        // 15/12: nunca mais "caindo pra sempre": conta quebrada ou queda de mais de 3 s
+        if (st !== "fora" && (!isFinite(px) || !isFinite(py) || !isFinite(vxq) || !isFinite(vyq)
+                              || !isFinite(mvx) || !isFinite(mvy) || !isFinite(pend)
+                              || (st === "caindo" && t - desde > 3))) {
+            console.log("capri: conserto (" + st + " " + px + "," + py + ")")
+            vxq = 0; vyq = 0; mvx = 0; mvy = 0; pend = 0; pendV = 0
+            px = width / 2; py = chao; chegar(lugarIdeal()); return
+        }
 
         // a janela ativa mudou: espera 1,2 s firme antes de ir
         var a = janelaAtiva(), aid = a ? a.id : 0
@@ -560,6 +568,7 @@ Window {
                     comp.py = ly - 610 * comp.s + 1990 * comp.s
                 }
             }
+            onCanceled: if (comp.st === "segura") { comp.vxq = 0; comp.vyq = 0; comp.soltouEm = comp.t; comp.mudar("caindo") }
             onReleased: function (m) {
                 if (comp.st === "segura") {
                     comp.vxq = comp.clamp(comp.mvx * 0.7, -2500, 2500)
@@ -577,7 +586,7 @@ Window {
         interval: 16; repeat: true; running: comp.st === "segura"
         property real tA: 0
         onTriggered: {
-            var agora = Date.now() / 1000, dt = tA > 0 ? Math.min(0.1, agora - tA) : 0.016
+            var agora = Date.now() / 1000, dt = tA > 0 ? comp.clamp(agora - tA, 0.008, 0.1) : 0.016
             tA = agora
             var gx = area.gx, gy = area.gy
             comp.mvx = comp.mvx * 0.6 + ((gx - comp.mxAnt) / dt) * 0.4

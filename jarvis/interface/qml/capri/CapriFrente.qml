@@ -141,8 +141,15 @@ Item {
     property real ultimoT: -1
     property var mats: ({})
 
+    function fisicaOk() {
+        for (var k in est) if (!isFinite(est[k][0]) || !isFinite(est[k][1])) return false
+        for (var q in sec) { var v = sec[q]; if (v.length ? (!isFinite(v[0]) || !isFinite(v[1])) : !isFinite(v)) return false }
+        return true
+    }
     function passo() {
         var a = alvo(), dt = capri.t - ultimoT
+        // 15/12: uma conta infinita (mouse rápido) quebrava o cabelo e o corpo pra sempre
+        if (est && !fisicaOk()) est = null
         if (!est || dt <= 0 || dt > 0.5) {
             est = {}; for (var k in a) est[k] = [a[k], 0]
             sec = { cab: [0, 0], cabSy: [1, 0], lvx: [0, 0], lvy: [0, 0], lrx: [0, 0], lry: [0, 0], vyAnt: 0 }

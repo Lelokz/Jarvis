@@ -461,10 +461,16 @@ class Ciclo:
 
     def acordar(self, score: float) -> None:
         self._corpo = None  # chamaram aqui no PC: a voz volta para a caixa de som
-        # Qual palavra acordou: "hey Friday" chama a Friday; "hey Jarvis", ele.
-        friday = self.cfg.friday
-        self.trocar_persona("friday" if friday is not None and friday.ligada
-                            and getattr(self.ww, "ultimo_rotulo", None) == friday.modelo_wake else "jarvis")
+        # Qual palavra acordou: "hey Friday" chama a Friday; "hey Capri", a Capri;
+        # "hey Jarvis", ele. (A Capri é só do Léo: voz de outra pessoa desfaz no pedido.)
+        friday, capri = self.cfg.friday, self.cfg.capri
+        rotulo = getattr(self.ww, "ultimo_rotulo", None)
+        if capri is not None and capri.ligada and rotulo == capri.modelo_wake:
+            self.trocar_persona("capri")
+        else:
+            self.trocar_persona("friday" if friday is not None and friday.ligada
+                                and rotulo == friday.modelo_wake else "jarvis")
+        self._acordou_capri = self.persona == "capri"
         self._contabilizar()
         self.despertares += 1
         self.emissor.emitir("acordou", score=score)
@@ -496,6 +502,10 @@ class Ciclo:
         # sim, não atravessa o sono.
         self._contexto = ""
         self._ctx_whats = None
+        # 15/12/2026: a Capri só fica na tela enquanto ele quer. Mandou dormir, fechou a
+        # barra ou parou = ela SAI da tela (senão os olhos dela seguiam comentando sozinhos).
+        if self.persona == "capri" and motivo in ("você pediu", "fechou a barra", "botão parar"):
+            self.trocar_persona("jarvis")
         self._mudar_estado("dormindo")
         self.emissor.emitir("dormiu", motivo=motivo)
         self.registrador.registrar_estado("dormiu", motivo=motivo)
@@ -1090,6 +1100,11 @@ class Ciclo:
         # dizendo "Capri" não troca nada (digitado ou fala curta valem como ele).
         if personas.chamou_capri(texto) and (voz is None or voz.quem != "outra"):
             self.trocar_persona("capri")
+        elif (getattr(self, "_acordou_capri", False) and self.persona == "capri"
+              and voz is not None and voz.quem == "outra"):
+            # "Hey Capri" na voz de outra pessoa: quem atende é a Friday.
+            self.trocar_persona("friday")
+        self._acordou_capri = False
 
         # 1. A resposta a uma pergunta dele (permissão, dúvida).
         if self._pergunta is not None:
@@ -2351,7 +2366,8 @@ def _montar(cfg: config.Config):
         amostras_por_bloco=detector_vad.amostras_por_bloco,
         taxa=cfg.audio.taxa_amostragem,
         # "Hey Friday" no mesmo detector (divide o mel e o embedding).
-        extras={cfg.friday.modelo_wake: cfg.friday.limiar} if cfg.friday and cfg.friday.ligada else None,
+        extras={**({cfg.friday.modelo_wake: cfg.friday.limiar} if cfg.friday and cfg.friday.ligada else {}),
+                **({cfg.capri.modelo_wake: cfg.capri.limiar} if cfg.capri and cfg.capri.ligada else {})} or None,
     )
     _partida("wake word", detector_ww.descricao, detector_ww.segundos_de_carga)
 
