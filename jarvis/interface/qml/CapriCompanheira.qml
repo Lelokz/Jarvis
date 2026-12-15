@@ -357,7 +357,7 @@ Window {
         function onFalaNivel(v) { comp.nivelFala = v }
         function onPausaMudou(p) { comp.pausado = p; if (p) { comp.frase = null; comp.legenda = "" } }
         function onVoceDisse(texto, origem) { comp.frase = null; comp.legenda = "" }
-        function onEstadoMudou(e) { if (e === "pensando") { comp.frase = null; comp.legenda = "Pensando…" } }
+        function onEstadoMudou(e) { if (e === "pensando") comp.frase = null }
         function onCapriMira(x, y, acao) {
             if (!comp.ativa) return
             comp.mira = { x: x - comp.x, y: y - comp.y }
@@ -371,20 +371,15 @@ Window {
     }
     readonly property string modoFala: estado === "pensando" ? "pensando" : estado === "falando" ? "falando"
                                        : (estado === "escutando" || estado === "ouvindo") ? "ouvindo" : "parado"
+    // 15/12: balão SÓ quando ela fala (pedido dele). Ouvindo/pensando ela mostra de
+    // outro jeito; o balão de cor trocando era da barra, não da companheira.
     function legendaAgora() {
+        if (modoFala !== "falando" || !frase) return ""
         var agora = Date.now() / 1000
-        if (!frase) return legenda !== "" && acordada ? legenda : (modoFala === "ouvindo" ? "Ouvindo…" : "")
-        if (modoFala !== "falando" && agora > frase.t0 + frase.dur + 6) return modoFala === "ouvindo" ? "Ouvindo…" : ""
         var k = Math.min(1, (agora - frase.t0) / (frase.dur * 0.94))
         var n = Math.max(1, Math.round(frase.texto.length * k))
         var fim = frase.texto.indexOf(" ", n); if (k >= 1 || fim < 0) fim = frase.texto.length
         return frase.texto.slice(0, Math.min(fim, n + 2))
-    }
-    function rotuloAgora() {
-        if (pausado) return "PAUSADO"
-        if (modoFala === "pensando") return "CAPRI · PENSANDO"
-        if (modoFala === "ouvindo") return "TE OUVINDO"
-        return "CAPRI"
     }
 
     // ---- o relógio ---------------------------------------------------------
@@ -523,9 +518,9 @@ Window {
             }
             forma(3, 2.5); g.fillStyle = "#9b2cff"; g.fill()
             forma(0, 0); g.fillStyle = "rgba(12,6,14,0.95)"; g.fill(); g.lineWidth = 2
-            g.strokeStyle = comp.modoFala === "ouvindo" ? "#38d39f" : comp.modoFala === "pensando" ? "#9b7bff" : "#ff1f55"; g.stroke()
+            g.strokeStyle = "#ff1f55"; g.stroke()
             g.fillStyle = g.strokeStyle; g.font = "700 8px 'Chakra Petch'"; g.textBaseline = "alphabetic"
-            g.fillText(comp.rotuloAgora().split("").join(" "), bx + 12, by - 5)
+            g.fillText("C A P R I", bx + 12, by - 5)
             g.fillStyle = "#f6eaf0"; g.font = "600 14px 'Chakra Petch'"; g.textBaseline = "middle"
             for (i = 0; i < linhas.length; i++) g.fillText(linhas[i], bx + 13, by + 16 + i * 18)
             sujo = [bx - 50, by - 30, tw + 110, bh + 80]
