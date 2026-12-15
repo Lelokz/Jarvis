@@ -14,6 +14,8 @@ Item {
     readonly property var zPerfil: ({ cabelo: 0, lascaVerde: 1, tronco: 3, bracoE: 3.5, coxaE: 4, canelaE: 5, lascaRosa: 6, coxaD: 7, canelaD: 8, bracoD_cima: 9, bracoD_baixo: 10, cabeca: 11 })
     property string pose: "parada"      // parada | acenando | andando | agachada | pulando | pouso | sentada
     property real fala: 0               // 0..1 (volume da voz)
+    property real ouvindo: 0            // 1 = te ouvindo: cabeça inclinada, curiosa, olhos brilhando
+    property real pensando: 0           // 1 = pensando: mão no queixo, olha pra cima, cacos girando
     property real vx: 0                 // velocidade na tela (px/s), pro cabelo reagir
     property real vy: 0
     property real ancoraY: 1990
@@ -45,7 +47,7 @@ Item {
     function alvo() {
         var t = capri.t, P = capri.pose, f = capri.fala
         var a = { dx: 0, dy: 0, quadril: 0, corpo: 0, cabeca: 0, coxaE: 0, coxaEsy: 1, canelaE: 0, canelaEsy: 1, coxaD: 0, coxaDsy: 1, canelaD: 0, canelaDsy: 1,
-                  bracoE: 0, bracoDc: 0, bracoDb: 0, sx: 1, sy: 1, junta: 0, cabSx: 0.72, cabSy: 0.72 }   // cabelo 28% menor (escolha dele, 14/12)
+                  bracoE: 0, bracoDc: 0, bracoDb: 0, bracoDsy: 1, sx: 1, sy: 1, junta: 0, cabSx: 0.72, cabSy: 0.72 }   // cabelo 28% menor (escolha dele, 14/12)
         var resp = Math.sin(t * 2 * Math.PI / 3.4)                 // respiração
         // parada: o peso troca de perna devagar, olha em volta, nunca fica igual
         a.quadril = ruido(t * 0.35, 1) * 10
@@ -121,6 +123,13 @@ Item {
             a.bracoE = 120 + Math.sin(t * 18) * 10; a.bracoDc = -120 + Math.sin(t * 17) * 10; a.bracoDb = -20
             a.cabeca = -10; a.sy = 1.06; a.sx = 0.96
         }
+        if (P === "parada" && capri.pensando > 0.5) {
+            // braço de cima encurtado (vem pra frente, na direção da tela): senão a mão não chega no queixo
+            a.bracoDc = 20; a.bracoDb = 172; a.bracoDsy = 0.42
+            a.cabeca = -8 + ruido(t * 0.4, 3) * 2
+        } else if (P === "parada" && capri.ouvindo > 0.5) {
+            a.cabeca = 12 + Math.sin(t * 0.9) * 2; a.corpo += 2
+        }
         if (f > 0.05) {
             // falando: a cabeça acompanha as sílabas e o braço gesticula
             a.cabeca += Math.sin(t * 7.3) * 5 * f + 3
@@ -181,8 +190,10 @@ Item {
         m.cabeca = mul(corpo, noPivo(470, 745, v.cabeca, 1, 1))
         m.cabelo = mul(m.cabeca, noPivo(480, 700, sec.cab[0], (1 + (1 - sec.cabSy[0]) * 0.5) * v.cabSx, sec.cabSy[0] * v.cabSy))
         m.bracoE = mul(corpo, noPivo(398, 800, v.bracoE, 1, 1))
-        m.bracoD_cima = mul(corpo, noPivo(560, 800, v.bracoDc, 1, 1))
-        m.bracoD_baixo = mul(m.bracoD_cima, noPivo(585, 1110, v.bracoDb, 1, 1))
+        var cima = noPivo(560, 800, v.bracoDc, 1, v.bracoDsy)
+        m.bracoD_cima = mul(corpo, cima)
+        var cot = ap(cima, 585, 1110)          // cotovelo (o antebraço não herda o encurtado)
+        m.bracoD_baixo = mul(corpo, mul(tr(cot[0], cot[1]), mul(rot(v.bracoDc + v.bracoDb), tr(-585, -1110))))
         // pernas: o quadril desloca, os pés ficam — a coxa inclina pra compensar
         var inclina = -Math.atan2(v.quadril, 820) * 180 / Math.PI
         var pernas = [["coxaE", "canelaE", 372, 1095, 398, 1480, v.coxaE, v.coxaEsy, v.canelaE, v.canelaEsy], ["coxaD", "canelaD", 470, 1180, 528, 1470, v.coxaD, v.coxaDsy, v.canelaD, v.canelaDsy]]
@@ -224,8 +235,28 @@ Item {
             Image {
                 source: "pecas/" + (capri.tinta ? capri.tinta + "/" : "") + modelData + ".png"; smooth: true; mipmap: true
                 visible: !(capri.semCabelo && modelData === "cabelo") && (capri.soPecas.length === 0 || capri.soPecas.indexOf(modelData) >= 0)
-                z: capri.pose === "sentada" ? capri.zPerfil[modelData] : index
+                z: capri.pose === "sentada" ? capri.zPerfil[modelData]
+                   : capri.pensando > 0.5 && capri.pose === "parada" && modelData.indexOf("bracoD") === 0 ? 11.2 + index * 0.01 : index
                 transform: Matrix4x4 { matrix: capri.mats[modelData] ? capri.mat(capri.mul(capri.mats[modelData], capri.tr(capri.info[modelData].x, capri.info[modelData].y))) : Qt.matrix4x4() }
+            }
+        }
+        // pensando: cacos de glitch (rosa e verde) girando devagar em volta da cabeça
+        Item {
+            z: 12
+            visible: capri.pensando > 0.5 && capri.pose === "parada"
+            transform: Matrix4x4 { matrix: capri.mats.cabeca ? capri.mat(capri.mats.cabeca) : Qt.matrix4x4() }
+            Repeater {
+                model: 7
+                Rectangle {
+                    readonly property real ang: capri.t * 0.9 + index * 2 * Math.PI / 7
+                    readonly property real raio: 470 + Math.sin(capri.t * 1.7 + index) * 30
+                    width: 40 + (index % 3) * 18; height: width * (index % 2 ? 0.55 : 1)
+                    x: 480 + Math.cos(ang) * raio - width / 2
+                    y: 560 + Math.sin(ang) * raio * 0.5 - height / 2
+                    rotation: capri.t * 60 * (index % 2 ? 1 : -1) + index * 30
+                    color: index % 2 ? "#00f866" : "#ff1f55"
+                    opacity: capri.hash(index + Math.floor(capri.t * 8)) > 0.12 ? 0.9 : 0.15   // pisca como glitch
+                }
             }
         }
         // o rosto: pálpebras e boca por cima do desenho, presos na cabeça
@@ -237,11 +268,18 @@ Item {
             transform: Matrix4x4 { matrix: capri.mats.cabeca ? capri.mat(capri.mats.cabeca) : Qt.matrix4x4() }
             property real piscada: capri.piscada
             property real boca: capri.fala
+            property real brilho: capri.ouvindo > 0.5 ? 0.55 + 0.25 * Math.sin(capri.t * 3) : 0
+            onBrilhoChanged: requestPaint()
             onPiscadaChanged: requestPaint()
             onBocaChanged: requestPaint()
             onPaint: {
                 var g = getContext("2d"); g.reset()
                 var olhos = [[447, 690, 16], [511, 665, 20]]
+                if (brilho > 0.02) for (var b = 0; b < 2; b++) {
+                    var ob = olhos[b], gr = g.createRadialGradient(ob[0], ob[1], ob[2] * 0.4, ob[0], ob[1], ob[2] * 3.2)
+                    gr.addColorStop(0, Qt.rgba(0, 0.97, 0.4, 0.75 * brilho)); gr.addColorStop(1, Qt.rgba(0, 0.97, 0.4, 0))
+                    g.fillStyle = gr; g.beginPath(); g.arc(ob[0], ob[1], ob[2] * 3.2, 0, 2 * Math.PI); g.fill()
+                }
                 if (piscada > 0.02) for (var i = 0; i < 2; i++) {
                     var o = olhos[i], r = o[2] + 2
                     g.save(); g.translate(o[0], o[1]); g.rotate(-21 * Math.PI / 180)

@@ -16,6 +16,8 @@ Item {
     property var soPecas: []
     property real aceno: 0              // 1 = acena com o braço da frente (o mouse dele chegou perto)
     property real aponta: 0             // 1 = aponta pra frente (o cursor dela vai mexer ali)
+    property real ouvindo: 0            // 1 = te ouvindo: cabeça inclinada, curiosa, olhos brilhando
+    property real pensando: 0           // 1 = pensando: mão no queixo, olha pra cima, cacos girando
     property real vx: 0
     property real vy: 0
     width: 958 * escala; height: 1974 * escala
@@ -69,6 +71,12 @@ Item {
             a.cabeca = capri.inclinaCabeca + ruido(t * 0.5, 12) * 3         // inclinada um pouco pra frente (direita)
             a.cabSx = capri.tamCabelo; a.cabSy = capri.tamCabelo
             a.cabGiro = 1 + 18 - capri.inclinaCabeca   // o cabelo fica mais em pé que a cabeça
+        }
+        if (capri.pensando > 0.5) {
+            a.bracoFc = 45; a.bracoFb = 140
+            a.cabeca -= 10; a.canelaF = -138.7 + Math.sin(t * 1.2) * 3
+        } else if (capri.ouvindo > 0.5) {
+            a.cabeca += 12 + Math.sin(t * 0.9) * 2; a.canelaF = -138.7 + Math.sin(t * 1.6) * 6
         }
         if (capri.aponta > 0.5) { a.bracoFc = 118; a.bracoFb = -8; a.cabeca -= 4 }
         else if (capri.aceno > 0.5) { a.bracoFc = 72; a.bracoFb = 95 + Math.sin(t * 11) * 20; a.cabeca += 4 }
@@ -160,9 +168,30 @@ Item {
             model: ["cabelo", "bracoT", "tronco", "coxaT", "canelaT", "coxaF", "canelaF", "bracoF_cima", "bracoF_baixo", "cabeca"]
             Image {
                 source: modelData === "cabeca" ? "pecas/cabeca.png" : modelData === "cabelo" ? "pecas/cabelo-lado.png" : "pecas-lado/" + modelData + ".png"
-                smooth: true; mipmap: true; z: index
+                smooth: true; mipmap: true
+                // pensando: o braço da frente passa NA FRENTE do rosto (mão no queixo)
+                z: capri.pensando > 0.5 && modelData.indexOf("bracoF") === 0 ? 10 + index * 0.01 : index
                 visible: capri.soPecas.length === 0 || capri.soPecas.indexOf(modelData) >= 0
                 transform: Matrix4x4 { matrix: capri.mats[modelData] ? capri.mat(capri.mul(capri.mats[modelData], capri.tr(capri.info[modelData].x, capri.info[modelData].y))) : Qt.matrix4x4() }
+            }
+        }
+        // pensando: cacos de glitch (rosa e verde) girando devagar em volta da cabeça
+        Item {
+            z: 21
+            visible: capri.pensando > 0.5
+            transform: Matrix4x4 { matrix: capri.mats.cabeca ? capri.mat(capri.mats.cabeca) : Qt.matrix4x4() }
+            Repeater {
+                model: 7
+                Rectangle {
+                    readonly property real ang: capri.t * 0.9 + index * 2 * Math.PI / 7
+                    readonly property real raio: 470 + Math.sin(capri.t * 1.7 + index) * 30
+                    width: 40 + (index % 3) * 18; height: width * (index % 2 ? 0.55 : 1)
+                    x: 480 + Math.cos(ang) * raio - width / 2
+                    y: 560 + Math.sin(ang) * raio * 0.5 - height / 2
+                    rotation: capri.t * 60 * (index % 2 ? 1 : -1) + index * 30
+                    color: index % 2 ? "#00f866" : "#ff1f55"
+                    opacity: capri.hash(index + Math.floor(capri.t * 8)) > 0.12 ? 0.9 : 0.15   // pisca como glitch
+                }
             }
         }
         // rosto (pálpebras e boca) por cima da cabeça de frente
@@ -172,11 +201,18 @@ Item {
             transform: Matrix4x4 { matrix: capri.mats.cabeca ? capri.mat(capri.mats.cabeca) : Qt.matrix4x4() }
             property real piscada: capri.piscada
             property real boca: capri.fala
+            property real brilho: capri.ouvindo > 0.5 ? 0.55 + 0.25 * Math.sin(capri.t * 3) : 0
+            onBrilhoChanged: requestPaint()
             onPiscadaChanged: requestPaint()
             onBocaChanged: requestPaint()
             onPaint: {
                 var g = getContext("2d"); g.reset()
                 var olhos = [[447, 690, 16], [511, 665, 20]]
+                if (brilho > 0.02) for (var b = 0; b < 2; b++) {
+                    var ob = olhos[b], gr = g.createRadialGradient(ob[0], ob[1], ob[2] * 0.4, ob[0], ob[1], ob[2] * 3.2)
+                    gr.addColorStop(0, Qt.rgba(0, 0.97, 0.4, 0.75 * brilho)); gr.addColorStop(1, Qt.rgba(0, 0.97, 0.4, 0))
+                    g.fillStyle = gr; g.beginPath(); g.arc(ob[0], ob[1], ob[2] * 3.2, 0, 2 * Math.PI); g.fill()
+                }
                 if (piscada > 0.02) for (var i = 0; i < 2; i++) {
                     var o = olhos[i], r = o[2] + 2
                     g.save(); g.translate(o[0], o[1]); g.rotate(-21 * Math.PI / 180)

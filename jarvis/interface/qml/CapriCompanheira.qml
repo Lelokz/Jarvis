@@ -418,6 +418,8 @@ Window {
                     visible: comp.usaLado
                     escala: comp.s; espelho: comp.olhaDireita; pose: "sentada"; t: comp.usaLado ? comp.t : 0
                     fala: comp.modoFala === "falando" ? comp.nivelFala : 0
+                    ouvindo: comp.modoFala === "ouvindo" ? 1 : 0
+                    pensando: comp.modoFala === "pensando" ? 1 : 0
                     vx: comp.vxq; vy: comp.vyq
                     aceno: comp.t < comp.acenoAte ? 1 : 0
                     aponta: comp.t < comp.apontaAte ? 1 : 0
@@ -426,6 +428,8 @@ Window {
                     visible: !comp.usaLado
                     escala: comp.s; pose: comp.pose; t: comp.usaLado ? 0 : comp.t
                     fala: comp.modoFala === "falando" ? comp.nivelFala : 0
+                    ouvindo: comp.modoFala === "ouvindo" ? 1 : 0
+                    pensando: comp.modoFala === "pensando" ? 1 : 0
                     vx: comp.st === "segura" ? comp.mvx : comp.vxq; vy: comp.st === "segura" ? comp.mvy : comp.vyq
                     ancoraY: 1990
                 }
