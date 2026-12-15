@@ -76,6 +76,8 @@ def main() -> int:
     checa("o cursor dela tem estilo próprio (rosa, contorno verde, glitch)", ag._cor_do_cursor() == "capri")
 
     print("-- a voz do PC: trocar pelo nome --")
+    from jarvis.nucleo import tela
+    tela.bloqueada = lambda: False   # o teste não pode depender da tela de verdade estar bloqueada
     c = assistente.Ciclo.__new__(assistente.Ciclo)
     trocas = []
     c.trocar_persona = lambda nome: trocas.append(nome)

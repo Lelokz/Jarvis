@@ -43,6 +43,16 @@ limiar = 0.50
 socket = "jarvis-friday.sock"
 cor = "#ff6fb5"
 
+[capri]
+# "Hey Capri" (15/12/2026): modelo treinado aqui (rascunho/hey-capri/treinar2.py)
+# com a voz do Léo + vozes sintéticas, contra ~2000 h de negativos do
+# openWakeWord + 23 h de anime/voz dublada/microfone dele. Medido: 7/7 nas
+# gravações guardadas do Léo; no limiar 0.8, zero alarme falso em 3,5 h de
+# anime/voz dublada e 3 em 10,7 h da validação do openWakeWord.
+ligada = true
+modelo_wake = "hey_capri"
+limiar = 0.80
+
 [persona_friday]
 nome = "Friday"
 saudacao = "Oi, chefinho!"
