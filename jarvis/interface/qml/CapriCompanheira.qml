@@ -1,0 +1,530 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Effects
+import "capri"
+
+// A Capri companheira (etapa 5, 14/12/2026), no Modo Voz, por cima de tudo.
+// O desenho é o oficial (guia da CDPR) montado em boneco (capri/). Aprovado
+// pelo Léo em foto e vídeo: sentada DE LADO na borda (como no ombro do D),
+// teleporte com glitch em vez de andar, ele agarra ela com o mouse, gravidade.
+//
+// O que ela percebe (sentidos.janelas/mouse/teclado, lidos do X11):
+// - senta na borda de cima da janela ATIVA, perto do canto, por dentro; janela
+//   maximizada (sem borda à vista): senta na beira da barra de tarefas;
+// - a janela mexe: ela vai junto; some (fechou/minimizou): ela CAI até a próxima
+//   borda ou o chão; a ativa muda: teleporta pra lá; tapada por outra: muda;
+// - o mouse dele chega perto: ela acena; agarrou: fica pendurada e esperneia;
+// - ele usando a tela (digitando/clicando): ela sai e fica só a barra; parado
+//   de novo: volta; longe do PC (10 min sem nada): some;
+// - o cursor dela vai clicar (evento capri_mira): ela teleporta pra perto e aponta.
+// A janela é transparente pro clique; só a janelinha `pegador`, em cima da
+// cabeça e do tronco dela, pega o mouse (pra ele agarrar).
+Window {
+    id: comp
+    readonly property real s: 0.2                    // o tamanho dela (o do vídeo aprovado)
+    property bool ativa: false                       // Capri + Modo Voz + NOVA conectada
+    property string estado: "dormindo"               // o da NOVA
+    property bool quieta: false                      // jogo, gravação, modo foco, tela cheia na frente
+    property bool pausado: false
+    readonly property bool acordada: estado !== "dormindo"
+    // a barra fica fechada enquanto ela está aqui (ou já decidiu aparecer: senão a barra pisca antes)
+    readonly property bool naTela: st !== "fora" || queroEstar
+    readonly property bool queroEstar: querAparecer()
+
+    x: Screen.virtualX; y: Screen.virtualY
+    width: Screen.width; height: Screen.height
+    color: "transparent"
+    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus
+           | Qt.WindowTransparentForInput | Qt.X11BypassWindowManagerHint
+    title: "NOVA · Capri"
+    // mapeada enquanto a Capri está ativa (fora = não desenha nada): sumir e voltar a janela
+    // a cada teleporte/saída deixava o compositor sem redesenhar (teste de 15/12)
+    visible: ativa || st !== "fora"
+    transientParent: null
+
+    // ---- o estado dela --------------------------------------------------
+    property string st: "fora"     // fora | entrando | sentada | empe | segura | caindo | pouso | saindo
+    property var lugar: null       // {jan: id (0 = chão), modo: "sentada"|"empe", dx (da direita, sentada; da esquerda, em pé) | x}
+    property var proximo: null     // pra onde vai quando terminar de sumir
+    property real px: 0; property real py: 0      // o apoio na tela: assento (sentada) ou pés
+    property real vxq: 0; property real vyq: 0
+    property real t: 0
+    property real tAnt: 0
+    property real desde: 0                         // quando entrou no estado
+    property real gl: 0                            // glitch (0..1)
+    property real colapso: 0                       // a linha do teleporte (0..1)
+    property bool olhaDireita: true                // sentada: pra que lado ela olha
+    readonly property real chao: Screen.desktopAvailableHeight
+    readonly property real gravidade: 3200
+
+    // o que ele está fazendo
+    property bool usando: false
+    property real atividadeIni: 0
+    property real miraEm: -99
+    property var mira: null
+    readonly property bool trabalhando: t - miraEm < 8
+    property real ativaMudouEm: 0
+    property int ultimaAtiva: 0
+    property real tapadaDesde: 0
+    property real pertoDesde: 0
+    property real acenoAte: 0
+    property real acenoLivre: 0
+    property real apontaAte: 0
+
+    function mudar(novo) { st = novo; desde = t }
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)) }
+    function hash(n) { var v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
+    function suave(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x) }
+
+    // ---- as janelas -----------------------------------------------------
+    function janelas() { return (typeof sentidos !== "undefined" && sentidos.janelas) ? sentidos.janelas : [] }
+    function acharJanela(id) { var js = janelas(); for (var i = 0; i < js.length; i++) if (js[i].id === id) return js[i]; return null }
+    function janelaAtiva() { var js = janelas(); for (var i = 0; i < js.length; i++) if (js[i].ativa) return js[i]; return null }
+    function janelaEm(x, y) {
+        var js = janelas()
+        for (var i = js.length - 1; i >= 0; i--) { var j = js[i]; if (x >= j.x && x < j.x + j.w && y >= j.y && y < j.y + j.h) return j }
+        return null
+    }
+    // a borda de cima de `j` está à vista no ponto x (nenhuma janela por cima)?
+    function bordaAVista(j, x) { var em = janelaEm(x, j.y + 4); return em !== null && em.id === j.id }
+    function serveDeBanco(j) { return j && !j.maximizada && !j.cheia && j.y > 230 && j.w > 260 }
+
+    function lugarIdeal() {
+        if (trabalhando && mira) return lugarPerto(mira.x, mira.y)
+        var a = janelaAtiva()
+        if (serveDeBanco(a) && bordaAVista(a, a.x + a.w - 60)) return { jan: a.id, modo: "sentada", dx: 60 }
+        return { jan: 0, modo: "sentada", x: Math.round(width * 0.74) }
+    }
+    function lugarPerto(x, y) {
+        var j = janelaEm(x, y)
+        if (serveDeBanco(j)) {
+            var sx = clamp(x - 110, j.x + 40, j.x + j.w - 40)
+            if (bordaAVista(j, sx)) return { jan: j.id, modo: "sentada", dx: j.x + j.w - sx }
+        }
+        return { jan: 0, modo: "sentada", x: clamp(x + (x > width - 260 ? -130 : -110), 60, width - 140) }
+    }
+    function pontoDo(l) {
+        if (!l) return null
+        if (l.jan) {
+            var j = acharJanela(l.jan)
+            if (!j) return null
+            return l.modo === "sentada" ? [j.x + j.w - l.dx, j.y] : [j.x + l.dx, j.y]
+        }
+        return [l.x, chao]
+    }
+    function mesmoLugar(a, b) {
+        if (!a || !b || a.jan !== b.jan || a.modo !== b.modo) return false
+        var pa = pontoDo(a), pb = pontoDo(b)
+        return pa && pb && Math.abs(pa[0] - pb[0]) < 40 && Math.abs(pa[1] - pb[1]) < 40
+    }
+
+    // ---- aparecer e sumir (o teleporte) ----------------------------------
+    function ir(l) {
+        if (st === "fora") { chegar(l); return }
+        proximo = l
+        if (st !== "saindo") mudar("saindo")
+    }
+    function chegar(l) {
+        var p = pontoDo(l)
+        if (!p) { l = { jan: 0, modo: "sentada", x: Math.round(width * 0.74) }; p = pontoDo(l) }
+        lugar = l; proximo = null
+        px = p[0]; py = p[1]
+        olhaDireita = !(trabalhando && mira && mira.x < px - 40)
+        mudar("entrando")
+    }
+
+    // ---- quer estar na tela? ---------------------------------------------
+    function querAparecer() {
+        if (!ativa || quieta) return false
+        var a = janelaAtiva()
+        if (a && a.cheia) return false                         // vídeo/jogo em tela cheia
+        if (typeof sentidos !== "undefined" && sentidos.semNada > 600 && !acordada && !trabalhando) return false
+        if (trabalhando) return true
+        return !usando
+    }
+    function atualizarUso() {
+        if (typeof sentidos === "undefined") return
+        if (acordada || trabalhando || st === "segura") { atividadeIni = 0; return }   // as mãos dela não contam
+        var tecla = sentidos.semTecla
+        var nela = sentidos.mouseX >= pegador.x && sentidos.mouseX < pegador.x + pegador.width
+                   && sentidos.mouseY >= pegador.y && sentidos.mouseY < pegador.y + pegador.height
+        if (tecla < 0.5 && t - soltouEm > 1.5 && !(nela && sentidos.botoes)) { if (atividadeIni === 0) atividadeIni = t }
+        else if (tecla > 4) atividadeIni = 0
+        if (atividadeIni > 0 && t - atividadeIni > 1.8) usando = true
+        if (tecla > 20) usando = false
+    }
+
+    // ---- o passo (a cada quadro) -----------------------------------------
+    function passo() {
+        var agora = Date.now() / 1000
+        var dt = tAnt > 0 ? clamp(agora - tAnt, 0, 0.1) : 0.016
+        tAnt = agora; t += dt
+        atualizarUso()
+        var quer = querAparecer()
+        if (!ativa && st !== "fora") { st = "fora"; gl = 0; colapso = 0; return }
+
+        // a janela ativa mudou: espera 1,2 s firme antes de ir
+        var a = janelaAtiva(), aid = a ? a.id : 0
+        if (aid !== ultimaAtiva) { ultimaAtiva = aid; ativaMudouEm = t }
+
+        if (st === "fora") {
+            if (quer) chegar(lugarIdeal())
+            return
+        }
+        if (st === "entrando") {
+            var k = (t - desde) / 0.55
+            colapso = 1 - suave(k / 0.55); gl = 1 - suave((k - 0.25) / 0.75)
+            seguirLugar()
+            if (k >= 1) { colapso = 0; gl = 0; mudar(lugar.modo) }
+            return
+        }
+        if (st === "saindo") {
+            var q = (t - desde) / 0.45
+            gl = suave(q / 0.55); colapso = suave((q - 0.5) / 0.5)
+            seguirLugar()
+            if (q >= 1) {
+                gl = 0; colapso = 0
+                if (proximo && quer) chegar(proximo)
+                else { proximo = null; st = "fora" }
+            }
+            return
+        }
+        if (st === "segura") return                      // quem manda é o mouse (pegador)
+        if (st === "caindo") { cair(dt); return }
+        if (st === "pouso") { seguirLugar(); if (t - desde > 0.4) mudar("empe"); return }
+
+        // sentada ou em pé
+        if (!quer && (!acordada || quieta)) { proximo = null; mudar("saindo"); return }
+        if (lugar.jan) {
+            var j = acharJanela(lugar.jan)
+            if (!j) { soltarNoAr(); return }                     // fechou/minimizou: cai
+            if (j.maximizada || j.cheia) { ir(lugarIdeal()); return }
+            var p = pontoDo(lugar)
+            if (!bordaAVista(j, p[0])) { if (tapadaDesde === 0) tapadaDesde = t } else tapadaDesde = 0
+            if (tapadaDesde > 0 && t - tapadaDesde > 1.5) { tapadaDesde = 0; ir(lugarIdeal()); return }
+        }
+        seguirLugar()
+        reagirAoMouse()
+        if (st === "empe" && t - desde > 2.5) { ir(lugarIdeal()); return }
+        // a ativa mudou (ou ela está no chão e apareceu um lugar melhor): teleporta
+        if (t - ativaMudouEm > 1.2 && t - desde > 1.0) {
+            var ideal = lugarIdeal()
+            if (!mesmoLugar(ideal, lugar)) ir(ideal)
+        }
+    }
+    function seguirLugar() {
+        var p = pontoDo(lugar)
+        if (!p) return
+        // a janela andou: ela vai junto (a velocidade balança o cabelo)
+        var dx = p[0] - px, dy = p[1] - py
+        vxq = vxq * 0.7 + dx * 60 * 0.3; vyq = vyq * 0.7 + dy * 60 * 0.3
+        px = p[0]; py = p[1]
+    }
+    function soltarNoAr() {
+        // estava sentada: o apoio dos pés fica uns 90 px abaixo do assento
+        if (st === "sentada") py += (1990 - 1150) * s     // o quadril fica onde estava
+        vxq = 0; vyq = 0; lugar = null
+        mudar("caindo")
+    }
+    function cair(dt) {
+        var antes = py
+        vyq += gravidade * dt
+        px += vxq * dt; py += vyq * dt
+        if (px < 50) { px = 50; vxq = -vxq * 0.4 }
+        if (px > width - 50) { px = width - 50; vxq = -vxq * 0.4 }
+        vxq *= Math.pow(0.6, dt)
+        if (vyq > 0) {
+            var js = janelas()
+            for (var i = js.length - 1; i >= 0; i--) {
+                var j = js[i]
+                if (j.maximizada || j.cheia) continue
+                if (antes <= j.y && py >= j.y && px > j.x + 15 && px < j.x + j.w - 15 && bordaAVista(j, px)) {
+                    py = j.y; pousar({ jan: j.id, modo: "empe", dx: px - j.x }); return
+                }
+            }
+        }
+        if (py >= chao) { py = chao; pousar({ jan: 0, modo: "empe", x: px }) }
+    }
+    function pousar(l) { lugar = l; vyq = 0; vxq = 0; mudar("pouso") }
+    function reagirAoMouse() {
+        if (typeof sentidos === "undefined") return
+        var c = cabeca()
+        var d = Math.hypot(sentidos.mouseX - c[0], sentidos.mouseY - c[1])
+        if (d < 170) { if (pertoDesde === 0) pertoDesde = t } else pertoDesde = 0
+        if (pertoDesde > 0 && t - pertoDesde > 0.8 && t > acenoLivre) { acenoAte = t + 2.2; acenoLivre = t + 25 }
+    }
+
+    // ---- onde está o desenho ---------------------------------------------
+    readonly property bool usaLado: st === "sentada" || ((st === "entrando" || st === "saindo") && lugar && lugar.modo === "sentada")
+    readonly property string pose: st === "segura" ? "segurada" : st === "caindo" ? "caindo" : st === "pouso" ? "pouso"
+                                   : (t < acenoAte ? "acenando" : usaLado ? "sentada" : "parada")
+    // canto de cima à esquerda do boneco
+    readonly property real rigX: usaLado ? (olhaDireita ? px - 578 * s : px - 380 * s) : px - 440 * s
+    readonly property real rigY: usaLado ? py - 1195 * s : py - 1990 * s
+    readonly property real rigW: (usaLado ? 958 : 924) * s
+    readonly property real rigH: (usaLado ? 1974 : 1965) * s
+    function cabeca() {
+        if (usaLado) return [rigX + (olhaDireita ? 958 - 480 : 480) * s, rigY + 700 * s]
+        return [rigX + 480 * s, rigY + 640 * s]
+    }
+
+    // ---- o pêndulo de quando está pendurada -------------------------------
+    property real pend: 0; property real pendV: 0
+    property real mxAnt: 0; property real myAnt: 0; property real mvx: 0; property real mvy: 0
+    property real soltouEm: -99
+
+    // ---- a fala dela (o mesmo relógio da legenda da barra) ----------------
+    property real nivelFala: 0
+    property var frase: null
+    property string legenda: ""
+    Connections {
+        target: typeof ponte !== "undefined" ? ponte : null
+        ignoreUnknownSignals: true
+        function onFalaTrecho(texto, dur) {
+            if (texto) comp.frase = { texto: texto, dur: Math.max(0.3, dur), t0: Date.now() / 1000 }
+            else if (comp.frase) comp.frase = { texto: comp.frase.texto, dur: comp.frase.dur + dur, t0: comp.frase.t0 }
+        }
+        function onFalaNivel(v) { comp.nivelFala = v }
+        function onPausaMudou(p) { comp.pausado = p; if (p) { comp.frase = null; comp.legenda = "" } }
+        function onVoceDisse(texto, origem) { comp.frase = null; comp.legenda = "" }
+        function onEstadoMudou(e) { if (e === "pensando") { comp.frase = null; comp.legenda = "Pensando…" } }
+        function onCapriMira(x, y, acao) {
+            if (!comp.ativa) return
+            comp.mira = { x: x - comp.x, y: y - comp.y }
+            comp.miraEm = comp.t
+            comp.apontaAte = comp.t + 2.5
+            var l = comp.lugarPerto(comp.mira.x, comp.mira.y)
+            if (comp.st === "fora") comp.chegar(l)
+            else if ((comp.st === "sentada" || comp.st === "empe") && !comp.mesmoLugar(l, comp.lugar)) comp.ir(l)
+            else if (comp.st === "sentada") comp.olhaDireita = !(x - comp.x < comp.px - 40)
+        }
+    }
+    readonly property string modoFala: estado === "pensando" ? "pensando" : estado === "falando" ? "falando"
+                                       : (estado === "escutando" || estado === "ouvindo") ? "ouvindo" : "parado"
+    function legendaAgora() {
+        var agora = Date.now() / 1000
+        if (!frase) return legenda !== "" && acordada ? legenda : (modoFala === "ouvindo" ? "Ouvindo…" : "")
+        if (modoFala !== "falando" && agora > frase.t0 + frase.dur + 6) return modoFala === "ouvindo" ? "Ouvindo…" : ""
+        var k = Math.min(1, (agora - frase.t0) / (frase.dur * 0.94))
+        var n = Math.max(1, Math.round(frase.texto.length * k))
+        var fim = frase.texto.indexOf(" ", n); if (k >= 1 || fim < 0) fim = frase.texto.length
+        return frase.texto.slice(0, Math.min(fim, n + 2))
+    }
+    function rotuloAgora() {
+        if (pausado) return "PAUSADO"
+        if (modoFala === "pensando") return "CAPRI · PENSANDO"
+        if (modoFala === "ouvindo") return "TE OUVINDO"
+        return "CAPRI"
+    }
+
+    // ---- o relógio ---------------------------------------------------------
+    readonly property bool rapido: st === "segura" || st === "caindo" || st === "entrando" || st === "saindo" || st === "pouso"
+                                   || Math.abs(vxq) > 5 || Math.abs(vyq) > 5
+    Timer {
+        interval: comp.st === "fora" ? 250 : comp.rapido ? 16 : 33
+        running: comp.ativa || comp.st !== "fora"
+        repeat: true
+        onTriggered: { comp.passo(); if (comp.st !== "fora" && (balao.sujo || comp.legendaAgora() !== "")) balao.requestPaint() }
+    }
+    onAtivaChanged: if (typeof sentidos !== "undefined") sentidos.ligar(ativa)
+
+    // ---- ela -----------------------------------------------------------------
+    Item {
+        id: grupo
+        x: comp.rigX; y: comp.rigY; width: comp.rigW; height: comp.rigH
+        visible: comp.st !== "fora"
+        transform: [
+            Rotation { origin.x: 480 * comp.s; origin.y: 610 * comp.s; angle: comp.st === "segura" ? comp.pend : 0 },
+            Scale {
+                origin.x: comp.usaLado ? (comp.olhaDireita ? 578 : 380) * comp.s : 440 * comp.s
+                origin.y: (comp.usaLado ? 1195 : 1150) * comp.s
+                yScale: 1 - comp.colapso * 0.985; xScale: 1 + comp.colapso * 0.8
+            }
+        ]
+        Item {
+            id: capa
+            width: comp.rigW; height: comp.rigH
+            opacity: comp.gl > 0.01 ? 0.15 : 1
+            Item {
+                id: corpo
+                width: comp.rigW; height: comp.rigH
+                layer.enabled: comp.gl > 0.01
+                CapriLado {
+                    visible: comp.usaLado
+                    escala: comp.s; espelho: comp.olhaDireita; pose: "sentada"; t: comp.usaLado ? comp.t : 0
+                    fala: comp.modoFala === "falando" ? comp.nivelFala : 0
+                    vx: comp.vxq; vy: comp.vyq
+                    aceno: comp.t < comp.acenoAte ? 1 : 0
+                    aponta: comp.t < comp.apontaAte ? 1 : 0
+                }
+                CapriFrente {
+                    visible: !comp.usaLado
+                    escala: comp.s; pose: comp.pose; t: comp.usaLado ? 0 : comp.t
+                    fala: comp.modoFala === "falando" ? comp.nivelFala : 0
+                    vx: comp.st === "segura" ? comp.mvx : comp.vxq; vy: comp.st === "segura" ? comp.mvy : comp.vyq
+                    ancoraY: 1990
+                }
+            }
+        }
+        // o glitch: fantasmas roxo e verde e faixas que escorregam
+        Loader {
+            active: comp.gl > 0.01
+            sourceComponent: fantasmas
+        }
+    }
+    Component {
+        id: fantasmas
+        Item {
+            MultiEffect { source: corpo; width: comp.rigW; height: comp.rigH; colorization: 1; colorizationColor: "#9b2cff"
+                          opacity: 0.8 * comp.gl; x: 30 * comp.gl * (comp.hash(Math.floor(comp.t * 24)) - 0.2) }
+            MultiEffect { source: corpo; width: comp.rigW; height: comp.rigH; colorization: 1; colorizationColor: "#00f866"
+                          opacity: 0.6 * comp.gl; x: -26 * comp.gl * (comp.hash(Math.floor(comp.t * 24) + 9) - 0.2); y: 3 }
+            Repeater {
+                model: 16
+                Item {
+                    id: faixa
+                    readonly property real y0: index * comp.rigH / 16
+                    readonly property real deslize: comp.hash(index * 7 + Math.floor(comp.t * 20)) > 0.4
+                        ? (comp.hash(index + Math.floor(comp.t * 20) * 3) - 0.5) * 180 * comp.gl : 0
+                    x: -120; y: y0; width: comp.rigW + 240; height: comp.rigH / 16 * (0.6 + comp.hash(index * 3.1) * 0.7); clip: true
+                    visible: comp.hash(index * 5 + Math.floor(comp.t * 16)) < 0.35 + 0.65 * (1 - comp.gl)
+                    ShaderEffect { property variant source: corpo; x: 120 + faixa.deslize; y: -faixa.y0; width: comp.rigW; height: comp.rigH }
+                }
+            }
+        }
+    }
+    // a linha de neon do teleporte (e faísquinhas)
+    Item {
+        readonly property real c: comp.colapso
+        visible: c > 0.5 && comp.st !== "fora"
+        opacity: (c - 0.5) * 2
+        x: comp.usaLado ? comp.px : comp.px; y: comp.usaLado ? comp.py : comp.rigY + 1150 * comp.s
+        Rectangle { x: -170 * parent.c * comp.s / 0.2; y: -3; width: 340 * parent.c * comp.s / 0.2; height: 6; radius: 3; color: "#ffffff" }
+        Rectangle { x: -200 * parent.c * comp.s / 0.2; y: -7; width: 400 * parent.c * comp.s / 0.2; height: 14; radius: 7; color: "#ff1f55"; opacity: 0.6; z: -1 }
+        Rectangle { x: -230 * parent.c * comp.s / 0.2; y: -12; width: 460 * parent.c * comp.s / 0.2; height: 24; radius: 12; color: "#9b2cff"; opacity: 0.25; z: -2 }
+        Repeater { model: 10; Rectangle { width: 6; height: 6; color: index % 2 ? "#00f866" : "#ff1f55"
+            x: (comp.hash(index + Math.floor(comp.t * 30)) - 0.5) * 380; y: (comp.hash(index * 3 + Math.floor(comp.t * 30)) - 0.5) * 50 } }
+    }
+
+    // ---- o balão dela (cantos cortados, sombra roxa, rótulo C A P R I) -------
+    Canvas {
+        id: balao
+        anchors.fill: parent
+        visible: comp.st !== "fora"
+        renderTarget: Canvas.FramebufferObject
+        function quebrar(g, texto, max) {
+            var palavras = texto.split(" "), linhas = [], atual = ""
+            for (var i = 0; i < palavras.length; i++) {
+                var tenta = atual ? atual + " " + palavras[i] : palavras[i]
+                if (g.measureText(tenta).width <= max || !atual) atual = tenta
+                else { linhas.push(atual); atual = palavras[i] }
+            }
+            if (atual) linhas.push(atual)
+            return linhas.slice(Math.max(0, linhas.length - 5))
+        }
+        property var sujo: null
+        onPaint: {
+            var g = getContext("2d")
+            if (sujo) g.clearRect(sujo[0], sujo[1], sujo[2], sujo[3]); else g.reset()
+            sujo = null
+            var texto = comp.st === "segura" || comp.st === "caindo" || comp.gl > 0.3 ? "" : comp.legendaAgora()
+            if (!texto) return
+            g.font = "600 22px 'Inter Variable'"
+            var linhas = quebrar(g, texto, 460), larg = 0
+            for (var i = 0; i < linhas.length; i++) larg = Math.max(larg, g.measureText(linhas[i]).width)
+            var tw = Math.max(larg, 120) + 44, bh = 22 + linhas.length * 30
+            var c = comp.cabeca()
+            var esquerda = c[0] - tw - 60 > 10          // cabe à esquerda da cabeça? senão vai pra direita
+            var bx = esquerda ? c[0] - tw - 60 : c[0] + 60
+            var by = comp.clamp(c[1] - bh - 50, 30, comp.height - bh - 60)
+            bx = comp.clamp(bx, 10, comp.width - tw - 10)
+            function forma(dx, dy) {
+                var k = 14, rx = bx + dx, ry = by + dy
+                g.beginPath(); g.moveTo(rx + k, ry); g.lineTo(rx + tw, ry); g.lineTo(rx + tw, ry + bh - k)
+                if (esquerda) {
+                    g.lineTo(rx + tw - k, ry + bh); g.lineTo(rx + tw - 26, ry + bh); g.lineTo(rx + tw + 40, ry + bh + 30)
+                    g.lineTo(rx + tw - 54, ry + bh); g.lineTo(rx, ry + bh)
+                } else {
+                    g.lineTo(rx + tw - k, ry + bh); g.lineTo(rx + 54, ry + bh); g.lineTo(rx - 40, ry + bh + 30)
+                    g.lineTo(rx + 26, ry + bh); g.lineTo(rx, ry + bh)
+                }
+                g.lineTo(rx, ry + k); g.closePath()
+            }
+            forma(5, 4); g.fillStyle = "#9b2cff"; g.fill()
+            forma(0, 0); g.fillStyle = "rgba(12,6,14,0.95)"; g.fill(); g.lineWidth = 2.5
+            g.strokeStyle = comp.modoFala === "ouvindo" ? "#38d39f" : comp.modoFala === "pensando" ? "#9b7bff" : "#ff1f55"; g.stroke()
+            g.fillStyle = g.strokeStyle; g.font = "800 12px 'Inter Variable'"; g.textBaseline = "alphabetic"
+            g.fillText(comp.rotuloAgora().split("").join(" "), bx + 20, by - 9)
+            g.fillStyle = "#f6eaf0"; g.font = "600 22px 'Inter Variable'"; g.textBaseline = "middle"
+            for (i = 0; i < linhas.length; i++) g.fillText(linhas[i], bx + 22, by + 26 + i * 30)
+            sujo = [bx - 50, by - 30, tw + 110, bh + 80]
+        }
+    }
+
+    // ---- o pegador: a única parte que pega o mouse (cabeça e tronco dela) -----
+    Window {
+        id: pegador
+        transientParent: null
+        flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.X11BypassWindowManagerHint
+        color: "transparent"
+        title: "NOVA · Capri (pegar)"
+        readonly property bool segurando: comp.st === "segura" || area.pressed
+        visible: comp.ativa && (comp.st === "sentada" || comp.st === "empe" || segurando)
+        // segurando: a tela inteira (as coordenadas do mouse viram as da tela)
+        x: segurando ? comp.x : comp.x + comp.rigX + (comp.usaLado ? (comp.olhaDireita ? 958 - 700 : 250) : 250) * comp.s
+        y: segurando ? comp.y : comp.y + comp.rigY + (comp.usaLado ? 430 : 400) * comp.s
+        width: segurando ? comp.width : 450 * comp.s
+        height: segurando ? comp.height : (comp.usaLado ? 820 : 750) * comp.s
+        MouseArea {
+            id: area
+            anchors.fill: parent
+            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            property real ix: 0; property real iy: 0; property real it: 0
+            property real gx: 0; property real gy: 0
+            onPressed: function (m) {
+                gx = pegador.x + m.x; gy = pegador.y + m.y
+                ix = gx; iy = gy; it = comp.t
+                comp.mxAnt = gx; comp.myAnt = gy; comp.mvx = 0; comp.mvy = 0
+            }
+            onPositionChanged: function (m) {
+                gx = pegador.x + m.x; gy = pegador.y + m.y
+                if (comp.st !== "segura" && Math.hypot(gx - ix, gy - iy) > 6) {
+                    comp.lugar = null; comp.pend = 0; comp.pendV = 0
+                    comp.mudar("segura")
+                }
+                if (comp.st === "segura") {
+                    var lx = gx - comp.x, ly = gy - comp.y
+                    comp.px = lx - 480 * comp.s + 440 * comp.s
+                    comp.py = ly - 610 * comp.s + 1990 * comp.s
+                }
+            }
+            onReleased: function (m) {
+                if (comp.st === "segura") {
+                    comp.vxq = comp.clamp(comp.mvx * 0.7, -2500, 2500)
+                    comp.vyq = Math.min(0, comp.mvy) * 0.5
+                    comp.soltouEm = comp.t
+                    comp.mudar("caindo")
+                } else if (comp.t - it < 0.35) {
+                    comp.acenoAte = comp.t + 1.8           // um cutucão: ela acena
+                }
+            }
+        }
+    }
+    // a velocidade do mouse dele e o pêndulo (a cada quadro, enquanto segura)
+    Timer {
+        interval: 16; repeat: true; running: comp.st === "segura"
+        property real tA: 0
+        onTriggered: {
+            var agora = Date.now() / 1000, dt = tA > 0 ? Math.min(0.1, agora - tA) : 0.016
+            tA = agora
+            var gx = area.gx, gy = area.gy
+            comp.mvx = comp.mvx * 0.6 + ((gx - comp.mxAnt) / dt) * 0.4
+            comp.mvy = comp.mvy * 0.6 + ((gy - comp.myAnt) / dt) * 0.4
+            comp.mxAnt = gx; comp.myAnt = gy
+            var alvoP = comp.clamp(-comp.mvx * 0.03, -38, 38), k = 30, z = 0.18
+            var n = Math.ceil(dt / 0.004), h = dt / n
+            for (var i = 0; i < n; i++) { comp.pendV += (k * (alvoP - comp.pend) - 2 * z * Math.sqrt(k) * comp.pendV) * h; comp.pend += comp.pendV * h }
+        }
+        onRunningChanged: tA = 0
+    }
+}

@@ -106,8 +106,14 @@ def _seta_padrao() -> tuple[QImage, int, int]:
     return img, 20, 7
 
 
+# A Capri (14/12/2026): rosa-avermelhada com contorno VERDE (e glitch verde, na pintura).
+CAPRI = "capri"
+CAPRI_ROSA, CAPRI_VERDE = "#ff1f55", "#00f866"
+
+
 def seta_colorida(cor: str) -> tuple[QPixmap, float, float]:
-    """A setinha na cor da persona: o preto vira degradê, o branco (borda) fica."""
+    """A setinha na cor da persona: o preto vira degradê, o branco (borda) fica.
+    `cor == "capri"`: degradê rosa-avermelhado e a borda vira verde."""
     tema = _tema_do_cursor()
     alvo = tamanho_do_cursor()
     achado = None
@@ -123,10 +129,14 @@ def seta_colorida(cor: str) -> tuple[QPixmap, float, float]:
         achado = (img.scaled(alvo, alvo, Qt.IgnoreAspectRatio, Qt.SmoothTransformation), round(xh * k), round(yh * k))
     img, xh, yh = achado
     img = img.convertToFormat(QImage.Format_ARGB32)
-    c = QColor(cor)
+    capri = cor == CAPRI
+    c = QColor(CAPRI_ROSA if capri else cor)
     topo = [c.redF() + (1 - c.redF()) * 0.7, c.greenF() + (1 - c.greenF()) * 0.7, c.blueF() + (1 - c.blueF()) * 0.7]
     meio = [c.redF(), c.greenF(), c.blueF()]
     fundo = [v * 0.72 for v in meio]
+    if capri:
+        topo, meio, fundo = [1.0, 0.353, 0.525], [1.0, 0.122, 0.333], [0.85, 0.059, 0.267]
+    borda = [0.0, 0.973, 0.4] if capri else [1.0, 1.0, 1.0]
     w, h = img.width(), img.height()
     for y in range(h):
         for x in range(w):
@@ -137,7 +147,7 @@ def seta_colorida(cor: str) -> tuple[QPixmap, float, float]:
             a, b, k = (topo, meio, t / 0.45) if t < 0.45 else (meio, fundo, (t - 0.45) / 0.55)
             g = [a[i] + (b[i] - a[i]) * k for i in range(3)]
             claro = (px.redF() + px.greenF() + px.blueF()) / 3
-            img.setPixelColor(x, y, QColor.fromRgbF(*(g[i] + (1 - g[i]) * claro for i in range(3)), px.alphaF()))
+            img.setPixelColor(x, y, QColor.fromRgbF(*(g[i] + (borda[i] - g[i]) * claro for i in range(3)), px.alphaF()))
     return QPixmap.fromImage(img), float(xh), float(yh)
 
 
@@ -256,12 +266,13 @@ class Tela(QWidget):
         self.sujo = QRect()              # o que foi desenhado no quadro anterior (pra apagar)
 
     def cor(self, hexa: str) -> None:
-        self.hexa = hexa
+        self.capri = hexa == CAPRI
+        self.hexa = CAPRI_ROSA if self.capri else hexa
         self.seta, self.hx, self.hy = seta_colorida(hexa)
-        self.brilho = QColor(hexa)
+        self.brilho = QColor(self.hexa)
         # a sombra e o brilho da seta prontos (antes eram refeitos a cada quadro)
         self.sombras = []
-        for cor_s in (QColor(0, 0, 0), QColor(hexa)):
+        for cor_s in (QColor(0, 0, 0), QColor(self.hexa)):
             sombra = QPixmap(self.seta.size()); sombra.fill(Qt.transparent)
             q = QPainter(sombra); q.drawPixmap(0, 0, self.seta); q.setCompositionMode(QPainter.CompositionMode_SourceIn)
             q.fillRect(sombra.rect(), cor_s); q.end()
@@ -318,6 +329,10 @@ class Tela(QWidget):
             self.relogio.setInterval(16)
         else:
             self.relogio.setInterval(250)
+            if getattr(self, "capri", False):
+                agora_r = self._area()
+                self.update(agora_r.united(self.sujo))
+                self.sujo = agora_r
         # Parada há 20 s: some (e o relógio para; nada gasta à toa).
         if agora - self.parado_desde > 20:
             self.esconder()
@@ -364,8 +379,37 @@ class Tela(QWidget):
             p.translate(self.seta.width() / 2 + dx, self.seta.height() / 2 + dy); p.scale(cresce, cresce)
             p.translate(-self.seta.width() / 2, -self.seta.height() / 2)
             p.drawPixmap(0, 0, self.sombras[0 if cor == QColor(0, 0, 0) else 1]); p.restore()
+        if self.capri:
+            self._glitch(p)
         p.drawPixmap(0, 0, self.seta)
+        if self.capri:
+            self._faiscas(p)
         p.end()
+
+    # O glitch da Capri: de vez em quando a seta treme em fantasmas roxo e verde, e
+    # pixelzinhos verdes e rosa piscam em volta (o mesmo do vídeo aprovado).
+    @staticmethod
+    def _hash(n: float) -> float:
+        v = math.sin(n * 127.1 + 311.7) * 43758.5453
+        return v - math.floor(v)
+
+    def _glitch(self, p: QPainter) -> None:
+        q = math.floor(time.monotonic() * 12)
+        if self._hash(q) <= 0.7:
+            return
+        for dx, dy, cor, alfa in ((3, 0, QColor(155, 44, 255), 0.7), (-3, 1, QColor(0, 248, 102), 0.6)):
+            fantasma = QPixmap(self.seta.size()); fantasma.fill(Qt.transparent)
+            f = QPainter(fantasma); f.drawPixmap(0, 0, self.seta)
+            f.setCompositionMode(QPainter.CompositionMode_SourceIn); f.fillRect(fantasma.rect(), cor); f.end()
+            p.save(); p.setOpacity(alfa); p.drawPixmap(dx, dy, fantasma); p.restore()
+
+    def _faiscas(self, p: QPainter) -> None:
+        w = math.floor(time.monotonic() * 15)
+        lado = self.seta.width()
+        for i in range(4):
+            if self._hash(i + w) > 0.5:
+                p.fillRect(QRectF(lado * (0.15 + self._hash(i * 3 + w) * 0.6), lado * (0.1 + self._hash(i * 7 + w) * 0.7),
+                                  lado / 7, lado / 10), QColor(0, 248, 102) if i % 2 else QColor(255, 31, 85))
 
 
 # ---------------------------------------------------------------------------

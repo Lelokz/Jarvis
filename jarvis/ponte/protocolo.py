@@ -27,6 +27,9 @@ ASSISTENTE -> CLIENTES
       {"pedir":"whats_escrever", "chat":"<jid>", "texto":"..."}  (o Léo escreveu no pop-up)
       (o palco do Ajudante, 13/11/2026; a janela responde {"pedir":"palco_resultado", "chave", "erro"})
         A pausa do Modo Ajudante ligou/desligou (a barra mostra "Pausado").
+    {"ev":"capri_mira", "x": 812, "y": 440, "acao": "clicar|clicar_duplo|clicar_direito|apontar"}
+        (14/12/2026) A Capri vai mexer ali com o cursor dela: a companheira se
+        teletransporta pra perto (coordenadas da tela de verdade).
     {"ev":"fala_nivel", "v":0.31}
         O volume da voz dela tocando no PC, a cada 0,1 s. Descartável.
     {"ev":"voce_disse", "texto":"abre o loft", "origem":"voz|texto"}
@@ -223,12 +226,14 @@ PUBLICOS = frozenset({"sessao", "estado", "nivel", "fala_trecho", "fala_nivel", 
                       "escrevendo", "som", "ajustes", "desbloqueio",
                       "aprovacao", "notificacao", "projetos", "mudancas",
                       # O modo code refeito (etapa 3 do tchan, 11/11/2026).
-                      "alteracoes", "desfeito", "terminal", "plano", "contexto"})
+                      "alteracoes", "desfeito", "terminal", "plano", "contexto",
+                      # A Capri companheira (14/12/2026): o corpo vai pra perto do clique dela.
+                      "capri_mira"})
 # 14/11/2026: o que é DA CONVERSA vai só pro lado dela (PC ou celular), nunca pros dois.
 # Sem "lado" no evento, é do PC (a janela e a barra).
 DA_CONVERSA = frozenset({"estado", "nivel", "fala_trecho", "fala_nivel", "ajudante", "ajudante_pausa",
                          "palco", "voce_disse", "jarvis_disse", "mostrar", "atividade",
-                         "conversa_atual", "escrevendo"})
+                         "conversa_atual", "escrevendo", "capri_mira"})
 ESTADOS = ("dormindo", "ouvindo", "escutando", "pensando", "falando")
 PEDIDOS = frozenset({"ola", "falar", "memoria", "ouvir",
                      "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante", "entrar_ajudante", "fechar_barra", "palco_resultado", "whats_escrever",

@@ -28,6 +28,7 @@ from jarvis.interface import atomo_icone
 from jarvis.interface.bandeja import Bandeja
 from jarvis.interface.instancia import Instancia
 from jarvis.interface.ponte_qt import PonteQt
+from jarvis.interface.sentidos_qt import SentidosQt
 from jarvis.interface.visibilidade import OlhoDeTelaCheia
 from jarvis.ponte import protocolo
 
@@ -188,6 +189,9 @@ def main(argv: list[str] | None = None) -> int:
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(QML))
     engine.rootContext().setContextProperty("ponte", ponte)
+    # Os sentidos da Capri (janelas, mouse, teclado): só rodam com ela na tela.
+    sentidos = SentidosQt()
+    engine.rootContext().setContextProperty("sentidos", sentidos)
     engine.addImageProvider("atomo", atomo_icone.ProvedorDoAtomo())
     # Ligando com o PC, a janela não abre na cara: fica o ícone na bandeja.
     # Sem bandeja ela abre assim mesmo, senão não haveria porta de entrada.
@@ -296,6 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         ponte.encerrar()
         olho.encerrar()
+        sentidos.encerrar()
         instancia.soltar()
         if bandeja is not None:
             bandeja.esconder()

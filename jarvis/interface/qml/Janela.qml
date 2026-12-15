@@ -61,8 +61,8 @@ Window {
         id: tema
         // Cada persona tem a sua cor: a Friday a dela (rosa, do config), o
         // Jarvis o azul. (A "Cor de destaque" saiu na beta 0.10.0.) A Capri
-        // (14/12/2026) o amarelo neon, provisório até a barra dela (etapa 5).
-        persona: janela.persona === "capri" ? "#ffe14d"
+        // (14/12/2026) o rosa-avermelhado do desenho dela (a barra aprovada).
+        persona: janela.persona === "capri" ? "#ff245c"
                  : janela.persona === "friday" && janela.corPersona !== "" ? janela.corPersona : "#4da3ff"
         claro: !!(janela.ajustes && janela.ajustes.tema === "claro")
     }
@@ -1462,12 +1462,22 @@ Window {
         objectName: "barraAjudante"
         visible: false
         // Modo Voz: a tela fica normal; tu chama, ela acorda e a barra abre. Dormiu, fecha.
-        aberta: janela.modoAjudante && interno.estado !== "dormindo"
+        // A Capri de corpo inteiro na tela fala pelo balão dela: aí a barra fica fechada.
+        aberta: janela.modoAjudante && interno.estado !== "dormindo" && !capriComp.naTela
+        capri: janela.persona === "capri"
         estado: interno.estado
         nivelMic: interno.nivel
         corPersona: tema.persona
         nomePersona: janela.persona === "friday" ? "FRIDAY" : janela.persona === "capri" ? "CAPRI" : "JARVIS"
         onFechar: janela.sairDoAjudante()
+    }
+    // A Capri companheira (etapa 5, 14/12/2026): só no Modo Voz, só a Capri.
+    CapriCompanheira {
+        id: capriComp
+        objectName: "capriComp"
+        ativa: janela.persona === "capri" && janela.modoAjudante && interno.conectado
+        estado: interno.estado
+        quieta: janela.quieta || janela.jogoNaFrente
     }
     // O palco (13/11/2026): o que ela desenha na tela do Léo no Modo Ajudante.
     Palco {

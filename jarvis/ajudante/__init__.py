@@ -41,6 +41,10 @@ def outro_usando(lado: str) -> bool:
     outro = "cel" if lado == "pc" else "pc"
     return time.monotonic() - USO.get(outro, 0.0) < TELA_EM_USO_S
 
+# A Capri (14/12/2026): antes de cada clique/apontar, o corpo dela vai pra perto do alvo
+# (o assistente liga isto: vira o evento "capri_mira" pra companheira).
+AO_MIRAR = None
+
 LARGURA_FOTO = 1280          # a foto que o cérebro vê (a tela de verdade é maior)
 RAIZ = Path(__file__).resolve().parents[2]
 
@@ -110,6 +114,11 @@ def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
         if "clicar" in a or "clicar_duplo" in a or "clicar_direito" in a or "apontar" in a:
             chave = next(k for k in ("clicar", "clicar_duplo", "clicar_direito", "apontar") if k in a)
             x, y = (round(v * escala) for v in a[chave])
+            if AO_MIRAR is not None and lado == "pc":
+                try:
+                    AO_MIRAR(x, y, chave)
+                except Exception:  # noqa: BLE001 - o corpo dela nunca atrapalha a tarefa
+                    pass
             if chave == "apontar":
                 r = pedir({"apontar": [x, y]})
             else:

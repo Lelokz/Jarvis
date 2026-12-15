@@ -38,6 +38,7 @@ class PonteQt(QObject):
     falaNivel = Signal(float)              # o volume da voz dela tocando (a cada 0,1 s)
     ajudanteMudou = Signal(bool)           # o Modo Ajudante ligou/desligou
     pausaMudou = Signal(bool)              # a pausa do Modo Ajudante
+    capriMira = Signal(int, int, str)      # a Capri vai clicar/apontar ali (x, y da tela, ação): o corpo vai junto
     palcoPedido = Signal("QVariant")       # o palco do Ajudante: {acao, id, onde, qml, chave}
     voceDisse = Signal(str, str)           # texto, origem
     jarvisDisse = Signal(str, str, bool, list)   # texto, ação, perguntando, opções
@@ -413,6 +414,8 @@ class PonteQt(QObject):
             self.ajudanteMudou.emit(bool(ev.get("ligado")))
         elif tipo == "ajudante_pausa":
             self.pausaMudou.emit(bool(ev.get("pausado")))
+        elif tipo == "capri_mira":
+            self.capriMira.emit(int(ev.get("x") or 0), int(ev.get("y") or 0), str(ev.get("acao") or ""))
         elif tipo == "palco":
             self.palcoPedido.emit({k: str(ev.get(k, "")) for k in ("acao", "id", "onde", "qml", "chave", "chat")})
         elif tipo == "voce_disse":

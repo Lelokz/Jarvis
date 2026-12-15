@@ -73,7 +73,7 @@ def main() -> int:
     ag.ocupado = False
     ag.pedir("abre o jogo", "digitado", voz=None)
     checa("digitado (é ele): CAPRI", ", CAPRI" in mandadas[-1].splitlines()[0])
-    checa("o cursor dela tem cor própria", ag._cor_do_cursor() == "#ffe14d")
+    checa("o cursor dela tem estilo próprio (rosa, contorno verde, glitch)", ag._cor_do_cursor() == "capri")
 
     print("-- a voz do PC: trocar pelo nome --")
     c = assistente.Ciclo.__new__(assistente.Ciclo)
@@ -107,6 +107,55 @@ def main() -> int:
     checa("trocou: persona, agente e a voz da Friday", c2.persona == "capri" and c2.agente.persona == "capri"
           and c2.voz == "VOZ-FRIDAY")
     checa("as frases de função são as dela", assistente.Ciclo.persona_cfg.fget(c2).nome == "Capri")
+
+    print("-- olhos dela (comenta a tela sozinha) e o corpo indo até o clique --")
+    c3 = assistente.Ciclo.__new__(assistente.Ciclo)
+    c3.persona, c3.estado, c3.jogo, c3.gravando = "capri", assistente.Estado.DORMINDO, None, False
+    c3._pergunta = c3._locutor = c3._corpo = None
+    c3.em_foco = lambda: False
+    c3.agente = types.SimpleNamespace(no_ajudante=True, ocupado=False, nota_ajudante="")
+    c3.registrador = types.SimpleNamespace(registrar_estado=lambda *a, **k: None)
+    falou, emitidos = [], []
+    c3._falar = lambda texto, **k: falou.append((texto, k.get("acao")))
+    c3._mudar_estado = lambda e: None
+    c3.emissor = types.SimpleNamespace(emitir=lambda tipo, **k: emitidos.append((tipo, k)))
+    from jarvis.nucleo import tela
+    bloq = tela.bloqueada
+    tela.bloqueada = lambda: False
+    try:
+        checa("Capri, Modo Voz, dormindo: pode olhar", assistente.Ciclo.capri_pode_olhar(c3, True))
+        for nome, mexe in (("jogando", ("jogo", "Hades")), ("gravando", ("gravando", True)),
+                           ("Friday", ("persona", "friday")), ("conversando", ("estado", assistente.Estado.ACORDADO))):
+            antes_v = getattr(c3, mexe[0])
+            setattr(c3, mexe[0], mexe[1])
+            checa(f"{nome}: não olha", not assistente.Ciclo.capri_pode_olhar(c3))
+            setattr(c3, mexe[0], antes_v)
+        c3.agente.no_ajudante = False
+        checa("Modo Janela: não olha", not assistente.Ciclo.capri_pode_olhar(c3))
+        c3.agente.no_ajudante = True
+        tela.bloqueada = lambda: True
+        checa("tela bloqueada: não olha (na conferida firme)", not assistente.Ciclo.capri_pode_olhar(c3, True))
+        tela.bloqueada = lambda: False
+        checa("comentou: falou e avisou o cérebro", assistente.Ciclo.comentar_capri(c3, "Léo, que bagunça")
+              and falou[-1] == ("Léo, que bagunça", "capri:olhou") and "que bagunça" in c3.agente.nota_ajudante)
+        c3.estado = assistente.Estado.ACORDADO
+        checa("conversa começou: descarta o comentário", not assistente.Ciclo.comentar_capri(c3, "x") and len(falou) == 1)
+        c3.estado = assistente.Estado.DORMINDO
+    finally:
+        tela.bloqueada = bloq
+    import time as _t
+    dorme = _t.sleep
+    _t.sleep = lambda s: None
+    try:
+        assistente.Ciclo._capri_mira(c3, 300, 400, "clicar")
+        checa("clicar: o corpo dela vai até lá (capri_mira)", emitidos[-1] == ("capri_mira", {"x": 300, "y": 400, "acao": "clicar"}))
+        c3.persona = "jarvis"
+        assistente.Ciclo._capri_mira(c3, 1, 2, "clicar")
+        checa("Jarvis: sem capri_mira", len(emitidos) == 1)
+    finally:
+        _t.sleep = dorme
+    from jarvis import ajudante as _aj
+    checa("o gancho do ajudante está no ciclo", "_aj.AO_MIRAR = self._capri_mira" in (RAIZ / "assistente.py").read_text())
 
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)

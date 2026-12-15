@@ -415,6 +415,15 @@ class Ciclo:
         # Quem atende quando a NOVA liga (a escolha do instalador; o padrão é o Jarvis).
         if ajustes.ler()["persona_inicial"] == "friday":
             self.trocar_persona("friday")
+        # A Capri vai com o corpo até onde o cursor dela vai clicar (15/12/2026).
+        from jarvis import ajudante as _aj
+        _aj.AO_MIRAR = self._capri_mira
+
+    def _capri_mira(self, x: int, y: int, acao: str) -> None:
+        if self.persona != "capri" or not self.agente.no_ajudante:
+            return
+        self.emissor.emitir("capri_mira", x=x, y=y, acao=acao)
+        time.sleep(0.35)   # o tempo do glitch: ela chega e aí o cursor dela clica
 
     # -- transições --------------------------------------------------------
 
@@ -1950,6 +1959,34 @@ class Ciclo:
             self._corpo = corpo
         return True
 
+    def capri_pode_olhar(self, firme: bool = False) -> bool:
+        """Os olhos da Capri (jarvis/capri/olhos.py): só ela, no Modo Voz, dormindo
+        (sem conversa no ar), sem jogo, gravação, foco nem tela bloqueada."""
+        if (self.persona != "capri" or not self.agente.no_ajudante or self.estado is not Estado.DORMINDO
+                or self.jogo or self.gravando or self.em_foco() or self.agente.ocupado
+                or self._pergunta is not None or self._locutor is not None):
+            return False
+        if not firme:      # a cada 2 s: só o barato (o gdbus da tela bloqueada fica pra hora de olhar)
+            return True
+        from jarvis.nucleo import tela
+        return not tela.bloqueada()
+
+    def comentar_capri(self, fala: str) -> bool:
+        """Um comentário espontâneo dela sobre a tela. False = agora não dá (descarta)."""
+        if not self.capri_pode_olhar(firme=True):
+            return False
+        self.registrador.registrar_estado("capri_comentou", fala=fala)
+        # Se ele responder, o cérebro sabe do que ela estava falando.
+        self.agente.nota_ajudante = (f"você (Capri) acabou de olhar a tela dele sozinha e comentou em voz alta: "
+                                     f"\"{fala}\"")
+        corpo, self._corpo = self._corpo, None
+        try:
+            self._falar(fala, acao="capri:olhou")
+            self._mudar_estado("dormindo")
+        finally:
+            self._corpo = corpo
+        return True
+
     def do_grupo(self, tipo: str, valor: str) -> None:
         """O que o Jarvis do grupo da família manda para cá (jarvis/grupo)."""
         if tipo == "notificar":
@@ -2731,6 +2768,11 @@ def conversar(cfg: config.Config) -> int:
             vigia = Vigia()
             vigia.start()
             alertas: list[str] = []   # o que a vigia mandou falar e ainda não deu
+            # Os olhos da Capri (15/12/2026): ela olha a tela sozinha de vez em quando.
+            from jarvis.capri.olhos import Olhos
+            olhos_capri = Olhos(lambda firme=False: ciclo.capri_pode_olhar(firme), agente.binario,
+                                registrar=ciclo.registrador.registrar_estado)
+            olhos_capri.start()
             # O organizador de arquivos: olha Downloads, prints e gravações numa thread.
             import queue as _fila
             from jarvis.organizador.nucleo import Vigia as VigiaDoOrganizador
@@ -2833,6 +2875,8 @@ def conversar(cfg: config.Config) -> int:
                     alertas.append(novo)
                 if alertas and not ciclo.vad.falando and not ciclo.em_foco() and ciclo.alertar(alertas[0]):
                     alertas.pop(0)
+                if not olhos_capri.prontos.empty() and not ciclo.vad.falando:
+                    ciclo.comentar_capri(olhos_capri.prontos.get_nowait())   # não deu agora: perdeu a graça, descarta
                 while not do_organizador.empty():
                     organizador_espera.append(do_organizador.get_nowait())
                 if organizador_espera and not ciclo.vad.falando and ciclo.do_organizador(*organizador_espera[0]):

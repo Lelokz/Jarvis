@@ -108,7 +108,7 @@ Tudo no `config.toml` (`[persona]`), nada chumbado no código.
   "Hey Friday" chama ela. Cor do átomo dela: laranja ou rosa, o Léo escolhe junto
   com a voz.
 
-**A terceira persona: Capri (14/12/2026, etapas 1–3 feitas).** A Capri do
+**A terceira persona: Capri (14/12/2026; companheira na tela 15/12).** A Capri do
 Cyberpunk: Edgerunners 2, SÓ do Léo e nunca liberada pra ninguém.
 - **Jeito:** `jarvis/personas/persona_capri.md` (o Léo lê e edita). "Friday 2.0
   sem a parte de namorada": extrovertida, topa tudo, dá ideia, piadista,
@@ -123,8 +123,33 @@ Cyberpunk: Edgerunners 2, SÓ do Léo e nunca liberada pra ninguém.
 - **Acesso total:** com a voz dele faz direto; só pergunta antes do que não tem
   volta ou parece importante. **Memória dela:** `memorias/capri.md` (aba Memórias).
 - **Voz:** a da Friday, por enquanto (a clonada ficou pra depois, decisão dele).
-  **Cor:** amarelo neon `#ffe14d`, provisória até a barra/avatar (etapa 5).
-- Teste: `./contido.sh .venv/bin/python testes/testar_capri.py`.
+  **Cor:** rosa-avermelhado `#ff245c` (15/12/2026; o amarelo era provisório).
+- **Companheira na tela (15/12/2026, Modo Voz):** o plano de 7 etapas aprovado.
+  - **Barra x companheira:** ele usando a tela (digitou/clicou por > 1,8 s) = a
+    barra dela (`BarraAjudante.qml`, `capri: true`: casco quebrado + busto);
+    parado ou ela trabalhando = a companheira (`CapriCompanheira.qml`), uma
+    janela transparente que não pega clique, com o corpo de lado
+    (`qml/capri/CapriLado.qml`) sentado na quina da janela ativa (ou na beira
+    da barra de tarefas quando tudo está maximizado). Fala pelo balão.
+  - **Corpo:** glitch + teletransporte, arrastar (janela "pegador" só na
+    cabeça/tronco), gravidade, pouso nas bordas de cima das janelas.
+  - **Sentidos** (`jarvis/capri/sentidos.py` + `interface/sentidos_qt.py`, X11):
+    janelas (some = cai, mexe = vai junto, maximiza = muda de lugar), mouse
+    dele perto da cabeça = tchauzinho, digitando/parado, tela cheia/jogo =
+    some.
+  - **Olhos** (`jarvis/capri/olhos.py`): ela olha a tela sozinha (trocou de
+    programa e ficou 6 s, ou ele parado de 1,5 a 10 min) e comenta OU fica
+    calada (Sonnet, ~4 s, persona dela). Freio: 4 min entre olhadas, 8 por
+    hora. Nunca em WhatsApp/senha/banco/aba anônima, jogo, gravação, foco, tela
+    cheia ou bloqueada, nem com conversa no ar. O que ela disse vai de nota pro
+    cérebro (se ele responder, ela sabe do que falava).
+  - **Cursor dela:** rosa com contorno verde e glitch (`cursor.py`, "capri"); antes
+    de cada clique/apontar, `ajudante.AO_MIRAR` emite `capri_mira` e o corpo
+    dela vai pra perto do alvo e aponta.
+- Testes: `./contido.sh .venv/bin/python testes/testar_capri.py`,
+  `.venv/bin/python testes/testar_olhos_capri.py` e o visual escondido
+  (Xvfb + metacity, fotos e vídeo):
+  `./contido.sh -m 1200M -p 200 -t 400 -- nice -n 19 .venv/bin/python testes/ver_capri.py <pasta no HD>`.
 
 ---
 

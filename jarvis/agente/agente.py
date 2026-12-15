@@ -553,7 +553,7 @@ class Agente:
         if self.persona == "friday" and self.cor_friday:
             return self.cor_friday
         if self.persona == "capri":
-            return "#ffe14d"   # o amarelo neon da Capri (o mesmo da Janela.qml)
+            return "capri"     # o estilo dela: rosa-avermelhado, contorno verde e glitch (cursor.py)
         return "#4da3ff"
 
     def _env_local(self) -> dict[str, str]:
