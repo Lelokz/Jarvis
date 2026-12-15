@@ -51,13 +51,26 @@ class WhatsAppDaNova(WhatsApp):
         self.dono = dono
 
     def _nomes(self) -> tuple[dict, dict, dict]:
-        lid_pn, pn_nome, lid_nome = super()._nomes()   # o que o número dela sabe (nome de perfil)
-        d_lid_pn, d_pn_nome, d_lid_nome = self.dono._nomes()   # a agenda dele ganha
-        self._salvos = set(self.dono._salvos)
-        return {**lid_pn, **d_lid_pn}, {**pn_nome, **d_pn_nome}, {**lid_nome, **d_lid_nome}
+        dela = super()._nomes()          # o que o número dela sabe (nome de perfil)
+        dele = self.dono._nomes()        # a agenda dele ganha
+        # 15/12/2026: juntar as duas agendas a cada mensagem (2x por segundo, em todo
+        # grupo) comia ~1 núcleo do processador. Só junta de novo quando uma delas é relida.
+        chave = (id(dela[0]), id(dele[0]))
+        if getattr(self, "_juntas", None) is None or self._juntas[0] != chave:
+            self._salvos = set(self.dono._salvos)
+            self._juntas = (chave, ({**dela[0], **dele[0]}, {**dela[1], **dele[1]}, {**dela[2], **dele[2]}))
+        return self._juntas[1]
+
+    def _meu_numero(self) -> str:
+        """O número do Léo (lido do banco no máximo 1x por minuto)."""
+        import time
+        agora = time.monotonic()
+        if getattr(self, "_meu", None) is None or agora - self._meu[0] > 60:
+            self._meu = (agora, self.dono.meu_jid().split("@")[0])
+        return self._meu[1]
 
     def e_o_dono(self, remetente: str) -> bool:
-        meu = self.dono.meu_jid().split("@")[0]
+        meu = self._meu_numero()
         usuario = remetente.split("@")[0].split(":")[0]
         if not meu or not usuario:
             return False

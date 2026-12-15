@@ -123,7 +123,9 @@ fi
 if ! ligado; then
   mkdir -p logs
   echo "=== $(date '+%F %T') ligando ===" >> logs/assistente-terminal.log
-  nohup .venv/bin/python -u "$PROJETO/assistente.py" >> logs/assistente-terminal.log 2>&1 &
+  # 15/12/2026: as bibliotecas com OpenMP (detector de fala, Whisper) deixavam linhas
+  # girando à toa esperando trabalho (~1 núcleo inteiro com ela dormindo): agora dormem.
+  OMP_WAIT_POLICY=PASSIVE nohup .venv/bin/python -u "$PROJETO/assistente.py" >> logs/assistente-terminal.log 2>&1 &
 fi
 
 if [ "$REMOTO_ON" = "true" ] && ! porta_ligada; then

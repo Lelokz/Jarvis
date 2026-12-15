@@ -2998,6 +2998,11 @@ def _desligar_como_ctrl_c(*_) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Diagnóstico (15/12/2026): `kill -USR2 <pid>` escreve no log o que cada linha
+    # de execução está fazendo (pra achar o que gasta processador; não muda nada).
+    import faulthandler
+    import signal as _sinal
+    faulthandler.register(_sinal.SIGUSR2, all_threads=True)
     # Ligado pelo jarvis.sh, o assistente roda em segundo plano, e o bash faz
     # programa em segundo plano IGNORAR o ctrl+c. Então o "desligar" manda
     # SIGTERM, e ele vira o mesmo ctrl+c de sempre: fecha o microfone, apaga
