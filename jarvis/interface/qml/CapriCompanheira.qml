@@ -28,7 +28,7 @@ Window {
     property bool pausado: false
     readonly property bool acordada: estado !== "dormindo"
     // a barra fica fechada enquanto ela está aqui (ou já decidiu aparecer: senão a barra pisca antes)
-    readonly property bool naTela: st !== "fora" || queroEstar
+    readonly property bool naTela: st !== "fora" || queroEstar || grandona
     readonly property bool queroEstar: querAparecer()
 
     x: Screen.virtualX; y: Screen.virtualY
@@ -57,6 +57,31 @@ Window {
     readonly property real chao: Screen.desktopAvailableHeight
     readonly property real gravidade: 3200
 
+    // ---- a entrada grandona (15/12/2026, aprovada em vídeo): ele chama, um raio
+    // cai no meio da tela, ela aparece grandona acenando e vira raio até o lugar dela
+    property bool grandona: false
+    property real grandeIni: 0
+    property real ultimaGrande: -999
+    property var grandeLugar: null
+    property var grandeAlvo: [0, 0]
+    property bool grandeFixo: false
+    readonly property real tGrande: grandona ? t - grandeIni : 0
+    function alvoDe(l) {
+        var p = pontoDo(l) || [width * 0.74, chao]
+        return l && l.modo === "sentada" ? [p[0], p[1] - 30] : [p[0], p[1] - 150]
+    }
+    function chamarGrande() {
+        // não repete se ele chamou de novo há menos de 1 min, nem com jogo/vídeo na frente
+        if (!ativa || quieta || grandona || st === "segura" || t - ultimaGrande < 60) return
+        var a = janelaAtiva()
+        if (a && a.cheia) return
+        grandona = true; grandeIni = t; ultimaGrande = t; grandeFixo = false
+        st = "fora"; gl = 0; colapso = 0; proximo = null
+        grandeLugar = lugarIdeal(); grandeAlvo = alvoDe(grandeLugar)
+        console.log("capri: entrada grandona -> " + JSON.stringify(grandeLugar))
+    }
+    onAcordadaChanged: if (acordada) chamarGrande()
+
     // o que ele está fazendo
     property bool usando: false
     property real atividadeIni: 0
@@ -75,6 +100,7 @@ Window {
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)) }
     function hash(n) { var v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
     function suave(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x) }
+    function estouro(x) { x = clamp(x, 0, 1); return 1 - Math.exp(-7 * x) * Math.cos(10 * x) }
 
     // ---- as janelas -----------------------------------------------------
     function janelas() { return (typeof sentidos !== "undefined" && sentidos.janelas) ? sentidos.janelas : [] }
@@ -208,6 +234,7 @@ Window {
         tAnt = agora; t += dt
         atualizarUso()
         var quer = querAparecer()
+        if (!ativa) grandona = false
         if (!ativa && st !== "fora") { st = "fora"; gl = 0; colapso = 0; return }
         // 15/12: nunca mais "caindo pra sempre": conta quebrada ou queda de mais de 3 s
         if (st !== "fora" && (!isFinite(px) || !isFinite(py) || !isFinite(vxq) || !isFinite(vyq)
@@ -216,6 +243,15 @@ Window {
             console.log("capri: conserto (" + st + " " + px + "," + py + ")")
             vxq = 0; vyq = 0; mvx = 0; mvy = 0; pend = 0; pendV = 0
             px = width / 2; py = chao; chegar(lugarIdeal()); return
+        }
+
+        if (grandona) {
+            var tg = t - grandeIni
+            // perto de virar raio, confere de novo pra onde ela vai (a janela pode ter mexido)
+            if (!grandeFixo && tg > 3.9) { grandeFixo = true; grandeLugar = lugarIdeal(); grandeAlvo = alvoDe(grandeLugar) }
+            if (tg >= 4.42 && st === "fora") { chegar(grandeLugar); gl = 0; colapso = 0; mudar(lugar.modo) }
+            if (tg >= 5.0) grandona = false
+            if (st === "fora") return
         }
 
         // a janela ativa mudou: espera 1,2 s firme antes de ir
@@ -383,15 +419,18 @@ Window {
     }
 
     // ---- o relógio ---------------------------------------------------------
-    readonly property bool rapido: st === "segura" || st === "caindo" || st === "entrando" || st === "saindo" || st === "pouso"
+    readonly property bool rapido: grandona || st === "segura" || st === "caindo" || st === "entrando" || st === "saindo" || st === "pouso"
                                    || Math.abs(vxq) > 5 || Math.abs(vyq) > 5
     Timer {
-        interval: comp.st === "fora" ? 250 : comp.rapido ? 16 : 33
+        interval: comp.grandona ? 16 : comp.st === "fora" ? 250 : comp.rapido ? 16 : 33
         running: comp.ativa || comp.st !== "fora"
         repeat: true
         onTriggered: { comp.passo(); if (comp.st !== "fora" && (balao.sujo || comp.legendaAgora() !== "")) balao.requestPaint() }
     }
-    onAtivaChanged: if (typeof sentidos !== "undefined") sentidos.ligar(ativa)
+    onAtivaChanged: {
+        if (typeof sentidos !== "undefined") sentidos.ligar(ativa)
+        if (ativa && acordada) chamarGrande()
+    }
 
     // ---- ela -----------------------------------------------------------------
     Item {
@@ -404,6 +443,12 @@ Window {
                 origin.x: comp.usaLado ? (comp.olhaDireita ? 578 : 380) * comp.s : 440 * comp.s
                 origin.y: (comp.usaLado ? 1195 : 1150) * comp.s
                 yScale: 1 - comp.colapso * 0.985; xScale: 1 + comp.colapso * 0.8
+            },
+            Scale {   // a pequena se forma do raio da entrada grandona (com molinha)
+                readonly property real k: comp.grandona ? Math.max(0.03, comp.estouro((comp.tGrande - 4.42) / 0.35)) : 1
+                origin.x: comp.usaLado ? (comp.olhaDireita ? 578 : 380) * comp.s : 440 * comp.s
+                origin.y: (comp.usaLado ? 1195 : 1990) * comp.s
+                xScale: k; yScale: k
             }
         ]
         Item {
@@ -473,6 +518,18 @@ Window {
         Rectangle { x: -230 * parent.c * comp.s / 0.2; y: -12; width: 460 * parent.c * comp.s / 0.2; height: 24; radius: 12; color: "#9b2cff"; opacity: 0.25; z: -2 }
         Repeater { model: 10; Rectangle { width: 6; height: 6; color: index % 2 ? "#00f866" : "#ff1f55"
             x: (comp.hash(index + Math.floor(comp.t * 30)) - 0.5) * 380; y: (comp.hash(index * 3 + Math.floor(comp.t * 30)) - 0.5) * 50 } }
+    }
+
+    // a entrada grandona (só existe enquanto acontece)
+    Loader {
+        anchors.fill: parent
+        z: 5
+        active: comp.grandona
+        sourceComponent: EntradaGrande {
+            t: comp.tGrande
+            alvoX: comp.grandeAlvo[0]; alvoY: comp.grandeAlvo[1]
+            fala: comp.modoFala === "falando" ? comp.nivelFala : 0
+        }
     }
 
     // ---- o balão dela (cantos cortados, sombra roxa, rótulo C A P R I) -------
