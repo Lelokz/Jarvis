@@ -6,7 +6,7 @@ import "capri"
 // A Capri companheira (etapa 5, 14/12/2026), no Modo Voz, por cima de tudo.
 // O desenho é o oficial (guia da CDPR) montado em boneco (capri/). Aprovado
 // pelo Léo em foto e vídeo: sentada DE LADO na borda (como no ombro do D),
-// vira raio e corre do ponto A ao B (sem glitch, 15/12) em vez de andar, ele agarra ela com o mouse, gravidade.
+// teleporte com glitch em vez de andar, ele agarra ela com o mouse, gravidade.
 //
 // O que ela percebe (sentidos.janelas/mouse/teclado, lidos do X11):
 // - senta na borda de cima da janela ATIVA, perto do canto, por dentro; janela
@@ -16,7 +16,7 @@ import "capri"
 // - o mouse dele chega perto: ela acena; agarrou: fica pendurada e esperneia;
 // - ele usando a tela (digitando/clicando): ela sai e fica só a barra; parado
 //   de novo: volta; longe do PC (10 min sem nada): some;
-// - o cursor dela vai clicar (evento capri_mira): ela vai (raio) pra perto e aponta.
+// - o cursor dela vai clicar (evento capri_mira): ela teleporta pra perto e aponta.
 // A janela é transparente pro clique; só a janelinha `pegador`, em cima da
 // cabeça e do tronco dela, pega o mouse (pra ele agarrar).
 Window {
@@ -51,12 +51,8 @@ Window {
     property real t: 0
     property real tAnt: 0
     property real desde: 0                         // quando entrou no estado
-    // 15/12: ela NÃO usa glitch: vira raio (cartoon, aprovado) e corre do ponto A ao B
-    property real branco: 0                        // silhueta branca (vira raio / se forma)
-    property bool escondida: false                 // virou raio (o boneco some)
-    property var viagem: null                      // {ax, ay, bx, by (null = o peito dela), t0, dur}
-    readonly property int quadro: Math.floor(t * 12)   // o raio anda "de 2 em 2", como anime
-    function peito() { return [rigX + rigW * 0.5, rigY + rigH * (usaLado ? 0.47 : 0.42)] }
+    property real gl: 0                            // glitch (0..1)
+    property real colapso: 0                       // a linha do teleporte (0..1)
     property bool olhaDireita: true                // sentada: pra que lado ela olha
     readonly property real chao: Screen.desktopAvailableHeight
     readonly property real gravidade: 3200
@@ -170,9 +166,9 @@ Window {
     function ir(l) {
         if (st === "fora") { chegar(l); return }
         proximo = l
-        if (st !== "saindo") { escondida = false; mudar("saindo") }
+        if (st !== "saindo") mudar("saindo")
     }
-    function chegar(l, origem) {
+    function chegar(l) {
         var p = pontoDo(l)
         if (!p) { l = noChao(Math.round(width * 0.74)); p = pontoDo(l) }
         lugar = l; proximo = null
@@ -182,10 +178,6 @@ Window {
         olhaDireita = (trabalhando && mira) ? !(mira.x < px - 40) : l.lado !== "esq"
         vontadeEm = Math.max(vontadeEm, t + 40 + Math.random() * 70)
         mudar("entrando")
-        // o raio vem de onde ela estava (ou do alto da tela) até o peito dela no lugar novo
-        var b = peito(), a = origem || [clamp(b[0] + 160, 20, width - 20), -60]
-        viagem = { ax: a[0], ay: a[1], bx: null, by: null, t0: t, dur: clamp(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4500, 0.12, 0.25) }
-        escondida = true; branco = 0
     }
 
     // ---- quer estar na tela? ---------------------------------------------
@@ -216,7 +208,7 @@ Window {
         tAnt = agora; t += dt
         atualizarUso()
         var quer = querAparecer()
-        if (!ativa && st !== "fora") { st = "fora"; branco = 0; escondida = false; viagem = null; return }
+        if (!ativa && st !== "fora") { st = "fora"; gl = 0; colapso = 0; return }
         // 15/12: nunca mais "caindo pra sempre": conta quebrada ou queda de mais de 3 s
         if (st !== "fora" && (!isFinite(px) || !isFinite(py) || !isFinite(vxq) || !isFinite(vyq)
                               || !isFinite(mvx) || !isFinite(mvy) || !isFinite(pend)
@@ -235,29 +227,21 @@ Window {
             return
         }
         if (st === "entrando") {
-            // o raio corre; quando chega ela aparece num clarão branco (1 desenho)
+            var k = (t - desde) / 0.55
+            colapso = 1 - suave(k / 0.55); gl = 1 - suave((k - 0.25) / 0.75)
             seguirLugar()
-            var dur = viagem ? viagem.dur : 0.15, k = t - desde
-            escondida = k < dur
-            branco = k >= dur && k < dur + 1 / 12 ? 1 : 0
-            if (k >= dur + 0.3) { branco = 0; escondida = false; viagem = null; mudar(lugar.modo) }
+            if (k >= 1) { colapso = 0; gl = 0; mudar(lugar.modo) }
             return
         }
         if (st === "saindo") {
-            // 1 desenho de silhueta branca, e ela vira raio
+            var q = (t - desde) / 0.45
+            gl = suave(q / 0.55); colapso = suave((q - 0.5) / 0.5)
             seguirLugar()
-            var q = t - desde
-            if (q < 1 / 12) { branco = 1; return }
-            branco = 0
-            if (!escondida) {
-                escondida = true
-                var pe = peito()
-                if (proximo && quer) { chegar(proximo, pe); return }
-                // sai da tela: o raio sobe
-                viagem = { ax: pe[0], ay: pe[1], bx: clamp(pe[0] + 140, 20, width - 20), by: -100, t0: t, dur: 0.15 }
-                proximo = null
+            if (q >= 1) {
+                gl = 0; colapso = 0
+                if (proximo && quer) chegar(proximo)
+                else { proximo = null; st = "fora" }
             }
-            if (q > 1 / 12 + 0.45) { escondida = false; viagem = null; st = "fora" }
             return
         }
         if (st === "segura") return                      // quem manda é o mouse (pegador)
@@ -413,17 +397,23 @@ Window {
     Item {
         id: grupo
         x: comp.rigX; y: comp.rigY; width: comp.rigW; height: comp.rigH
-        visible: comp.st !== "fora" && !comp.escondida
+        visible: comp.st !== "fora"
         transform: [
-            Rotation { origin.x: 480 * comp.s; origin.y: 610 * comp.s; angle: comp.st === "segura" ? comp.pend : 0 }
+            Rotation { origin.x: 480 * comp.s; origin.y: 610 * comp.s; angle: comp.st === "segura" ? comp.pend : 0 },
+            Scale {
+                origin.x: comp.usaLado ? (comp.olhaDireita ? 578 : 380) * comp.s : 440 * comp.s
+                origin.y: (comp.usaLado ? 1195 : 1150) * comp.s
+                yScale: 1 - comp.colapso * 0.985; xScale: 1 + comp.colapso * 0.8
+            }
         ]
         Item {
             id: capa
             width: comp.rigW; height: comp.rigH
+            opacity: comp.gl > 0.01 ? 0.15 : 1
             Item {
                 id: corpo
                 width: comp.rigW; height: comp.rigH
-                layer.enabled: comp.branco > 0
+                layer.enabled: comp.gl > 0.01
                 CapriLado {
                     visible: comp.usaLado
                     escala: comp.s; espelho: comp.olhaDireita; pose: "sentada"; t: comp.usaLado ? comp.t : 0
@@ -445,117 +435,44 @@ Window {
                 }
             }
         }
-        // silhueta branca (1 desenho) quando ela vira raio ou se forma
-        MultiEffect {
-            source: corpo; width: comp.rigW; height: comp.rigH
-            visible: comp.branco > 0
-            colorization: 1; colorizationColor: "#ffffff"; brightness: 1
+        // o glitch: fantasmas roxo e verde e faixas que escorregam
+        Loader {
+            active: comp.gl > 0.01
+            sourceComponent: fantasmas
         }
     }
-    // ---- o raio dela (cartoon, o da prévia 5 aprovada em 15/12) ---------------
-    Canvas {
-        id: raio
-        anchors.fill: parent
-        renderTarget: Canvas.FramebufferObject
-        property bool limpo: true
-        property int qq: comp.quadro
-        onQqChanged: if (comp.viagem || !limpo) requestPaint()
-        function zigue(ax, ay, bx, by, sem, n, amp) {
-            var dx = bx - ax, dy = by - ay, L = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / L, ny = dx / L
-            var p = [[ax, ay]], lado = comp.hash(sem) > 0.5 ? 1 : -1
-            for (var i = 1; i < n; i++) {
-                var f = (i + (comp.hash(sem + i * 1.7) - 0.5) * 0.5) / n
-                var o = lado * (0.25 + comp.hash(sem + i * 3.3)) * amp * L / n
-                lado = -lado
-                p.push([ax + dx * f + nx * o, ay + dy * f + ny * o])
-            }
-            p.push([bx, by]); return p
-        }
-        function ate(p, k) {
-            if (k >= 1) return p
-            var tot = 0, i
-            for (i = 1; i < p.length; i++) tot += Math.hypot(p[i][0] - p[i-1][0], p[i][1] - p[i-1][1])
-            var falta = tot * Math.max(0, k), q = [p[0]]
-            for (i = 1; i < p.length; i++) {
-                var sg = Math.hypot(p[i][0] - p[i-1][0], p[i][1] - p[i-1][1])
-                if (sg >= falta) { var f = falta / (sg || 1); q.push([p[i-1][0] + (p[i][0] - p[i-1][0]) * f, p[i-1][1] + (p[i][1] - p[i-1][1]) * f]); return q }
-                falta -= sg; q.push(p[i])
-            }
-            return q
-        }
-        // lâmina chapada com contorno preto que afina até a ponta
-        function lamina(g, p, w0, w1, cor, bl, alfa, sem) {
-            if (p.length < 2) return
-            var n = p.length, E = [], D = [], i
-            for (i = 0; i < n; i++) {
-                var a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)]
-                var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.sqrt(dx * dx + dy * dy) || 1
-                var w = (w0 + (w1 - w0) * i / (n - 1)) * (i > 0 && i < n - 1 ? 0.75 + 0.6 * comp.hash(sem + i * 9.1) : 1) / 2
-                E.push([p[i][0] - dy / l * w, p[i][1] + dx / l * w]); D.push([p[i][0] + dy / l * w, p[i][1] - dx / l * w])
-            }
-            g.globalAlpha = alfa; g.beginPath(); g.moveTo(E[0][0], E[0][1])
-            for (i = 1; i < n; i++) g.lineTo(E[i][0], E[i][1])
-            for (i = n - 1; i >= 0; i--) g.lineTo(D[i][0], D[i][1])
-            g.closePath(); g.lineJoin = "miter"; g.miterLimit = 8
-            if (bl > 0) { g.lineWidth = bl * 2; g.strokeStyle = "#12000a"; g.stroke() }
-            g.fillStyle = cor; g.fill()
-        }
-        function relampago(g, ax, ay, bx, by, sem, larg, k) {
-            var L = Math.hypot(bx - ax, by - ay), n = Math.max(3, Math.round(L / 120))
-            var dx = (bx - ax) / (L || 1), dy = (by - ay) / (L || 1)
-            var p = ate(zigue(ax, ay, bx, by, sem, n, 1.2), k), v = ate(zigue(ax, ay, bx, by, sem + 50, n + 1, 0.9), k)
-            var bl = Math.max(1.5, larg * 0.14)
-            lamina(g, p, larg * 2.6, larg * 0.8, "#ff1f55", 0, 0.22, sem)
-            lamina(g, p, larg, 0, "#ff1f55", bl, 1, sem)
-            lamina(g, p, larg * 0.38, 0, "#ffc4d4", 0, 1, sem + 3)
-            lamina(g, v, larg * 0.34, 0, "#19ff7a", bl * 0.8, 1, sem + 7)
-            if (comp.hash(sem * 2.3) < 0.4) {
-                var o = larg * (1.2 + comp.hash(sem))
-                var fio = ate(zigue(ax + dy * o, ay - dx * o, bx + dy * o * 0.3, by - dx * o * 0.3, sem + 90, n * 2, 0.7), k * 0.9)
-                g.globalAlpha = 0.9; g.beginPath(); g.moveTo(fio[0][0], fio[0][1])
-                for (var i = 1; i < fio.length; i++) g.lineTo(fio[i][0], fio[i][1])
-                g.lineWidth = Math.max(1.2, larg * 0.08); g.strokeStyle = "#ff1f55"; g.stroke()
-            }
-        }
-        function estrela(g, cx, cy, r, sem, pontas) {
-            function forma(esc) {
-                g.beginPath()
-                for (var i = 0; i < pontas * 2; i++) {
-                    var a = (i + (comp.hash(sem + i) - 0.5) * 0.5) * Math.PI / pontas
-                    var rr = (i % 2 ? 0.32 : 0.7 + 0.6 * comp.hash(sem + i * 2.1)) * r * esc
-                    if (i === 0) g.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); else g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr)
+    Component {
+        id: fantasmas
+        Item {
+            MultiEffect { source: corpo; width: comp.rigW; height: comp.rigH; colorization: 1; colorizationColor: "#9b2cff"
+                          opacity: 0.8 * comp.gl; x: 30 * comp.gl * (comp.hash(Math.floor(comp.t * 24)) - 0.2) }
+            MultiEffect { source: corpo; width: comp.rigW; height: comp.rigH; colorization: 1; colorizationColor: "#00f866"
+                          opacity: 0.6 * comp.gl; x: -26 * comp.gl * (comp.hash(Math.floor(comp.t * 24) + 9) - 0.2); y: 3 }
+            Repeater {
+                model: 16
+                Item {
+                    id: faixa
+                    readonly property real y0: index * comp.rigH / 16
+                    readonly property real deslize: comp.hash(index * 7 + Math.floor(comp.t * 20)) > 0.4
+                        ? (comp.hash(index + Math.floor(comp.t * 20) * 3) - 0.5) * 180 * comp.gl : 0
+                    x: -120; y: y0; width: comp.rigW + 240; height: comp.rigH / 16 * (0.6 + comp.hash(index * 3.1) * 0.7); clip: true
+                    visible: comp.hash(index * 5 + Math.floor(comp.t * 16)) < 0.35 + 0.65 * (1 - comp.gl)
+                    ShaderEffect { property variant source: corpo; x: 120 + faixa.deslize; y: -faixa.y0; width: comp.rigW; height: comp.rigH }
                 }
-                g.closePath()
-            }
-            g.globalAlpha = 1; g.lineJoin = "miter"; g.miterLimit = 10
-            forma(1); g.lineWidth = 4; g.strokeStyle = "#12000a"; g.stroke(); g.fillStyle = "#ff1f55"; g.fill()
-            forma(0.55); g.fillStyle = "#ffc4d4"; g.fill()
-            forma(0.25); g.fillStyle = "#ffffff"; g.fill()
-        }
-        function anel(g, cx, cy, r, larg) {
-            if (larg < 1) return
-            g.globalAlpha = 1; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2)
-            g.lineWidth = larg + 4; g.strokeStyle = "#12000a"; g.stroke()
-            g.lineWidth = larg; g.strokeStyle = "#ff1f55"; g.stroke()
-        }
-        onPaint: {
-            var g = getContext("2d"); g.reset()
-            var v = comp.viagem
-            if (!v || comp.st === "fora") { limpo = true; return }
-            limpo = false
-            var q = comp.quadro, d = (q - Math.floor(v.t0 * 12)) / 12           // tempo "de 2 em 2"
-            var b = v.bx === null ? comp.peito() : [v.bx, v.by]
-            var k = Math.min(1, (d + 1 / 12) / (v.dur + 1 / 12)); k = 1 - (1 - k) * (1 - k)
-            var dc = d - v.dur                                                    // desde que chegou
-            if (dc > 0.3) return
-            // o raio: corre, chega, pisca 2x e some
-            if (!(dc > 0.1 && q % 2 === 1)) relampago(g, v.ax, v.ay, b[0], b[1], 21 + (q % 3) * 13, dc >= 0 && dc < 0.09 ? 16 : 12, k)
-            if (k < 1) estrela(g, v.ax + (b[0] - v.ax) * k, v.ay + (b[1] - v.ay) * k, 22 + 6 * (q % 2), q * 3, 7)
-            else if (v.bx === null) {                                            // chegou nela: estrela e anel
-                anel(g, b[0], b[1], 20 + 260 * dc, 7 * (1 - dc / 0.3))
-                if (dc < 0.2) estrela(g, b[0], b[1], dc < 0.1 ? 42 : 26, q * 5, 8)
             }
         }
+    }
+    // a linha de neon do teleporte (e faísquinhas)
+    Item {
+        readonly property real c: comp.colapso
+        visible: c > 0.5 && comp.st !== "fora"
+        opacity: (c - 0.5) * 2
+        x: comp.usaLado ? comp.px : comp.px; y: comp.usaLado ? comp.py : comp.rigY + 1150 * comp.s
+        Rectangle { x: -170 * parent.c * comp.s / 0.2; y: -3; width: 340 * parent.c * comp.s / 0.2; height: 6; radius: 3; color: "#ffffff" }
+        Rectangle { x: -200 * parent.c * comp.s / 0.2; y: -7; width: 400 * parent.c * comp.s / 0.2; height: 14; radius: 7; color: "#ff1f55"; opacity: 0.6; z: -1 }
+        Rectangle { x: -230 * parent.c * comp.s / 0.2; y: -12; width: 460 * parent.c * comp.s / 0.2; height: 24; radius: 12; color: "#9b2cff"; opacity: 0.25; z: -2 }
+        Repeater { model: 10; Rectangle { width: 6; height: 6; color: index % 2 ? "#00f866" : "#ff1f55"
+            x: (comp.hash(index + Math.floor(comp.t * 30)) - 0.5) * 380; y: (comp.hash(index * 3 + Math.floor(comp.t * 30)) - 0.5) * 50 } }
     }
 
     // ---- o balão dela (cantos cortados, sombra roxa, rótulo C A P R I) -------
@@ -579,7 +496,7 @@ Window {
             var g = getContext("2d")
             if (sujo) g.clearRect(sujo[0], sujo[1], sujo[2], sujo[3]); else g.reset()
             sujo = null
-            var texto = comp.st === "segura" || comp.st === "caindo" || comp.escondida || comp.branco > 0 ? "" : comp.legendaAgora()
+            var texto = comp.st === "segura" || comp.st === "caindo" || comp.gl > 0.3 ? "" : comp.legendaAgora()
             if (!texto) return
             // 15/12: 40% menor e na fonte Chakra Petch (escolha dele, "fonte A")
             g.font = "600 14px 'Chakra Petch'"
