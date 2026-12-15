@@ -830,6 +830,9 @@ class Ciclo:
         def emitir():
             # 13/11: cortada (peraí, Parar, fala nova), a legenda do resto não aparece mais.
             if loc is None or not loc.cancelado:
+                # 15/12: "falando" junto com a frase (o aviso "comecou" só é lido na
+                # volta do laço e chegava depois: a 1ª frase curta saía sem boca nem balão)
+                self._mudar_estado("falando")
                 self.emissor.emitir("fala_trecho", texto=texto, dur=round(dur, 3))
         if atraso > 0.05:
             threading.Timer(atraso, emitir).start()

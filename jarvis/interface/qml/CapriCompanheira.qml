@@ -393,7 +393,7 @@ Window {
         function onFalaNivel(v) { comp.nivelFala = v }
         function onPausaMudou(p) { comp.pausado = p; if (p) { comp.frase = null; comp.legenda = "" } }
         function onVoceDisse(texto, origem) { comp.frase = null; comp.legenda = "" }
-        function onEstadoMudou(e) { if (e === "pensando") comp.frase = null }
+        function onEstadoMudou(e) { if (e === "pensando" && !comp.tocando) comp.frase = null }
         function onCapriMira(x, y, acao) {
             if (!comp.ativa) return
             comp.mira = { x: x - comp.x, y: y - comp.y }
@@ -405,7 +405,10 @@ Window {
             else if (comp.st === "sentada") comp.olhaDireita = !(x - comp.x < comp.px - 40)
         }
     }
-    readonly property string modoFala: estado === "pensando" ? "pensando" : estado === "falando" ? "falando"
+    // 15/12: a frase tocando JÁ é fala (o estado "falando" às vezes chega depois da 1ª frase)
+    property real agoraS: 0
+    readonly property bool tocando: frase !== null && agoraS < frase.t0 + frase.dur + 0.25
+    readonly property string modoFala: estado === "falando" || tocando ? "falando" : estado === "pensando" ? "pensando"
                                        : (estado === "escutando" || estado === "ouvindo") ? "ouvindo" : "parado"
     // 15/12: balão SÓ quando ela fala (pedido dele). Ouvindo/pensando ela mostra de
     // outro jeito; o balão de cor trocando era da barra, não da companheira.
@@ -425,7 +428,7 @@ Window {
         interval: comp.grandona ? 16 : comp.st === "fora" ? 250 : comp.rapido ? 16 : 33
         running: comp.ativa || comp.st !== "fora"
         repeat: true
-        onTriggered: { comp.passo(); if (comp.st !== "fora" && (balao.sujo || comp.legendaAgora() !== "")) balao.requestPaint() }
+        onTriggered: { comp.agoraS = Date.now() / 1000; comp.passo(); if (comp.st !== "fora" && (balao.sujo || comp.legendaAgora() !== "")) balao.requestPaint() }
     }
     onAtivaChanged: {
         if (typeof sentidos !== "undefined") sentidos.ligar(ativa)
