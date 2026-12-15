@@ -175,7 +175,7 @@ Item {
                 transform: Matrix4x4 { matrix: capri.mats[modelData] ? capri.mat(capri.mul(capri.mats[modelData], capri.tr(capri.info[modelData].x, capri.info[modelData].y))) : Qt.matrix4x4() }
             }
         }
-        // pensando: cacos de glitch (rosa e verde) girando devagar em volta da cabeça
+        // pensando: cacos (rosa e verde) girando devagar em volta da cabeça
         Item {
             z: 21
             visible: capri.pensando > 0.5
@@ -190,7 +190,7 @@ Item {
                     y: 560 + Math.sin(ang) * raio * 0.5 - height / 2
                     rotation: capri.t * 60 * (index % 2 ? 1 : -1) + index * 30
                     color: index % 2 ? "#00f866" : "#ff1f55"
-                    opacity: capri.hash(index + Math.floor(capri.t * 8)) > 0.12 ? 0.9 : 0.15   // pisca como glitch
+                    opacity: 0.9                                  // 15/12: sem piscar (ela não usa glitch)
                 }
             }
         }
