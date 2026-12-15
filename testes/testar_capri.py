@@ -124,18 +124,20 @@ def main() -> int:
     tela.bloqueada = lambda: False
     try:
         checa("Capri, Modo Voz, dormindo: pode olhar", assistente.Ciclo.capri_pode_olhar(c3, True))
-        for nome, mexe in (("jogando", ("jogo", "Hades")), ("gravando", ("gravando", True)),
-                           ("Friday", ("persona", "friday")), ("conversando", ("estado", assistente.Estado.ACORDADO))):
+        for nome, mexe, pode in (("jogando", ("jogo", "Hades"), True), ("gravando", ("gravando", True), True),
+                                 ("Friday", ("persona", "friday"), False),
+                                 ("conversando", ("estado", assistente.Estado.ACORDADO), False)):
             antes_v = getattr(c3, mexe[0])
             setattr(c3, mexe[0], mexe[1])
-            checa(f"{nome}: não olha", not assistente.Ciclo.capri_pode_olhar(c3))
+            checa(f"{nome}: {'olha (ele confia nela)' if pode else 'não olha'}",
+                  assistente.Ciclo.capri_pode_olhar(c3) is pode)
             setattr(c3, mexe[0], antes_v)
+        c3.em_foco = lambda: True
+        checa("modo foco: olha também", assistente.Ciclo.capri_pode_olhar(c3, True))
+        c3.em_foco = lambda: False
         c3.agente.no_ajudante = False
         checa("Modo Janela: não olha", not assistente.Ciclo.capri_pode_olhar(c3))
         c3.agente.no_ajudante = True
-        tela.bloqueada = lambda: True
-        checa("tela bloqueada: não olha (na conferida firme)", not assistente.Ciclo.capri_pode_olhar(c3, True))
-        tela.bloqueada = lambda: False
         checa("comentou: falou e avisou o cérebro", assistente.Ciclo.comentar_capri(c3, "Léo, que bagunça")
               and falou[-1] == ("Léo, que bagunça", "capri:olhou") and "que bagunça" in c3.agente.nota_ajudante)
         c3.estado = assistente.Estado.ACORDADO

@@ -44,7 +44,7 @@ Window {
 
     // ---- o estado dela --------------------------------------------------
     property string st: "fora"     // fora | entrando | sentada | empe | segura | caindo | pouso | saindo
-    property var lugar: null       // {jan: id (0 = chão), modo: "sentada"|"empe", dx (da direita, sentada; da esquerda, em pé) | x}
+    property var lugar: null       // {jan: id (0 = chão), modo: "sentada"|"empe", ox (sentada) | dx (em pé): da esquerda da janela, lado "dir"|"esq" (pra onde olha, sentada) | x (chão)}
     property var proximo: null     // pra onde vai quando terminar de sumir
     property real px: 0; property real py: 0      // o apoio na tela: assento (sentada) ou pés
     property real vxq: 0; property real vyq: 0
@@ -87,28 +87,72 @@ Window {
     }
     // a borda de cima de `j` está à vista no ponto x (nenhuma janela por cima)?
     function bordaAVista(j, x) { var em = janelaEm(x, j.y + 4); return em !== null && em.id === j.id }
-    function serveDeBanco(j) { return j && !j.maximizada && !j.cheia && j.y > 230 && j.w > 260 }
-
-    function lugarIdeal() {
-        if (trabalhando && mira) return lugarPerto(mira.x, mira.y)
-        var a = janelaAtiva()
-        if (serveDeBanco(a) && bordaAVista(a, a.x + a.w - 60)) return { jan: a.id, modo: "sentada", dx: 60 }
-        return { jan: 0, modo: "sentada", x: Math.round(width * 0.74) }
-    }
-    function lugarPerto(x, y) {
-        var j = janelaEm(x, y)
-        if (serveDeBanco(j)) {
-            var sx = clamp(x - 110, j.x + 40, j.x + j.w - 40)
-            if (bordaAVista(j, sx)) return { jan: j.id, modo: "sentada", dx: j.x + j.w - sx }
+    // ---- onde ela fica (16/12/2026: QUALQUER lugar, ela escolhe) ---------
+    // Sentada: em qualquer ponto da borda de cima de uma janela (as pernas penduradas).
+    // De pé: em cima de uma janela ou em qualquer ponto do chão (beira da barra de
+    // tarefas). Nunca no ar: ela tem gravidade. De tempos em tempos muda de lugar sozinha.
+    property real humor: 1                 // o gosto do momento (sorteado quando ela fica inquieta)
+    property real vontadeEm: 50            // quando ela pensa em mudar de lugar sozinha
+    property real avaliouEm: 0
+    property bool semApego: false
+    function cabeEmCima(j, modo) { return j.y > (modo === "sentada" ? 250 : 420) }   // a cabeça cabe na tela
+    function candidatos() {
+        var r = [], js = janelas()
+        for (var i = 0; i < js.length; i++) {
+            var j = js[i]
+            if (j.maximizada || j.cheia || j.w < 160) continue
+            var n = Math.max(1, Math.floor((j.w - 80) / 110))
+            for (var k = 0; k <= n; k++) {
+                var ox = Math.round(40 + (j.w - 80) * k / n), xx = j.x + ox
+                if (xx < 80 || xx > width - 80 || !bordaAVista(j, xx)) continue
+                if (cabeEmCima(j, "sentada")) {
+                    // perto da beira da tela olha pra dentro (as pernas não saem da tela)
+                    var dir = xx < 220 ? true : xx > width - 220 ? false : hash(j.id * 3.1 + k * 7.7 + humor) > 0.5
+                    r.push({ jan: j.id, modo: "sentada", ox: ox, lado: dir ? "dir" : "esq" })
+                }
+                if (cabeEmCima(j, "empe")) r.push({ jan: j.id, modo: "empe", dx: ox })
+            }
         }
-        return { jan: 0, modo: "sentada", x: clamp(x + (x > width - 260 ? -130 : -110), 60, width - 140) }
+        for (var fx = 90; fx < width - 60; fx += 140) r.push({ jan: 0, modo: "empe", x: fx })
+        if (lugar && (st === "sentada" || st === "empe") && lugarValido(lugar)) r.push(lugar)   // onde já está (ex.: onde caiu)
+        return r
     }
+    // ainda dá pra ficar ali? (a borda à vista, a cabeça cabe, dentro da tela)
+    function lugarValido(l) {
+        var p = pontoDo(l)
+        if (!p || p[0] < 40 || p[0] > width - 40) return false
+        if (!l.jan) return true
+        var j = acharJanela(l.jan)
+        return j && !j.maximizada && !j.cheia && bordaAVista(j, p[0]) && cabeEmCima(j, l.modo)
+    }
+    function nota(l, alvo) {
+        var p = pontoDo(l)
+        if (!p) return -99
+        if (alvo) return -Math.sqrt(Math.pow(p[0] - alvo.x - 110, 2) + Math.pow((p[1] - alvo.y) * 0.7, 2)) / 100
+                         + (l.modo === "sentada" ? 0.3 : 0)
+        var n = 0, a = janelaAtiva()
+        if (a && l.jan === a.id) n += 1.5                       // perto do que ele está fazendo
+        if (l.modo === "sentada") n += 0.4                      // ela gosta de sentar
+        if (typeof sentidos !== "undefined")                    // e de não ficar no caminho do mouse dele
+            n += Math.min(1, Math.sqrt(Math.pow(sentidos.mouseX - x - p[0], 2) + Math.pow(sentidos.mouseY - y - p[1], 2)) / 700)
+        if (lugar && mesmoLugar(l, lugar)) n += semApego ? -3 : 2.0   // está bem onde está: fica
+        return n + hash(l.jan * 0.013 + p[0] * 0.0071 + (l.modo === "sentada" ? 5 : 0) + humor) * 1.2
+    }
+    function melhor(alvo) {
+        var cs = candidatos(), m = null, nm = -1e9
+        for (var i = 0; i < cs.length; i++) { var n = nota(cs[i], alvo); if (n > nm) { nm = n; m = cs[i] } }
+        return m || noChao(Math.round(width * 0.74))
+    }
+    function lugarIdeal() { return (trabalhando && mira) ? melhor(mira) : melhor(null) }
+    function noChao(px) { return { jan: 0, modo: "empe", x: clamp(px, 60, width - 60) } }
+    function lugarPerto(x, y) { return melhor({ x: x, y: y }) }
     function pontoDo(l) {
         if (!l) return null
         if (l.jan) {
             var j = acharJanela(l.jan)
             if (!j) return null
-            return l.modo === "sentada" ? [j.x + j.w - l.dx, j.y] : [j.x + l.dx, j.y]
+            if (l.ox !== undefined) return [j.x + l.ox, j.y]
+            return [j.x + l.dx, j.y]
         }
         return [l.x, chao]
     }
@@ -126,10 +170,13 @@ Window {
     }
     function chegar(l) {
         var p = pontoDo(l)
-        if (!p) { l = { jan: 0, modo: "sentada", x: Math.round(width * 0.74) }; p = pontoDo(l) }
+        if (!p) { l = noChao(Math.round(width * 0.74)); p = pontoDo(l) }
         lugar = l; proximo = null
         px = p[0]; py = p[1]
-        olhaDireita = !(trabalhando && mira && mira.x < px - 40)
+        console.log("capri: lugar " + JSON.stringify(l) + " em " + Math.round(px) + "," + Math.round(py))
+        // na ponta da esquerda olha pra esquerda (as pernas pra fora da janela), na da direita, pra direita
+        olhaDireita = (trabalhando && mira) ? !(mira.x < px - 40) : l.lado !== "esq"
+        vontadeEm = Math.max(vontadeEm, t + 40 + Math.random() * 70)
         mudar("entrando")
     }
 
@@ -200,14 +247,26 @@ Window {
             if (!j) { soltarNoAr(); return }                     // fechou/minimizou: cai
             if (j.maximizada || j.cheia) { ir(lugarIdeal()); return }
             var p = pontoDo(lugar)
-            if (!bordaAVista(j, p[0])) { if (tapadaDesde === 0) tapadaDesde = t } else tapadaDesde = 0
+            // tapada (outra janela por cima) ou a janela foi pra fora da tela: muda de lugar
+            var ruim = !lugarValido(lugar)
+            if (ruim) { if (tapadaDesde === 0) tapadaDesde = t } else tapadaDesde = 0
             if (tapadaDesde > 0 && t - tapadaDesde > 1.5) { tapadaDesde = 0; ir(lugarIdeal()); return }
         }
         seguirLugar()
         reagirAoMouse()
-        if (st === "empe" && t - desde > 2.5) { ir(lugarIdeal()); return }
-        // a ativa mudou (ou ela está no chão e apareceu um lugar melhor): teleporta
-        if (t - ativaMudouEm > 1.2 && t - desde > 1.0) {
+        if (t - desde < 1.0 || t - avaliouEm < 0.5) return       // pensa em lugar 2x por segundo
+        avaliouEm = t
+        // inquieta: de tempos em tempos ela muda de lugar sozinha (o gosto do momento muda)
+        if (!trabalhando && t > vontadeEm) {
+            vontadeEm = t + 40 + Math.random() * 70
+            humor = Math.random() * 100
+            if (Math.random() < 0.6) {
+                semApego = true; var outro = lugarIdeal(); semApego = false
+                if (!mesmoLugar(outro, lugar)) { ir(outro); return }
+            }
+        }
+        // a ativa mudou ou apareceu um lugar bem melhor: teleporta (onde está bem, ela fica)
+        if (t - ativaMudouEm > 1.2) {
             var ideal = lugarIdeal()
             if (!mesmoLugar(ideal, lugar)) ir(ideal)
         }
@@ -245,7 +304,10 @@ Window {
         }
         if (py >= chao) { py = chao; pousar({ jan: 0, modo: "empe", x: px }) }
     }
-    function pousar(l) { lugar = l; vyq = 0; vxq = 0; mudar("pouso") }
+    function pousar(l) {
+        lugar = l; vyq = 0; vxq = 0; mudar("pouso")
+        console.log("capri: pousou " + JSON.stringify(l) + " em " + Math.round(px) + "," + Math.round(py))
+    }
     function reagirAoMouse() {
         if (typeof sentidos === "undefined") return
         var c = cabeca()

@@ -19,6 +19,7 @@ Nunca na tela do Léo e sem som.
 from __future__ import annotations
 
 import json
+import re
 import os
 import subprocess
 import sys
@@ -75,6 +76,29 @@ def main() -> int:
     def sentir(**mudou):
         estado_s.update(mudou)
         falsos.write_text(json.dumps(estado_s))
+
+    def onde():
+        """O último lugar dela (a companheira escreve no log a cada chegada/pouso)."""
+        linhas = [l for l in (saida / "interface.log").read_text(errors="replace").splitlines() if "capri: " in l]
+        if not linhas:
+            return None
+        m = re.search(r"capri: (lugar|pousou) (\{.*\}) em (-?\d+),(-?\d+)", linhas[-1])
+        return (json.loads(m[2]), int(m[3]), int(m[4])) if m else None
+
+    def apoiada(o, janelas):
+        """Nunca no ar: em cima da borda de uma janela (sentada ou de pé) ou de pé no chão (1040)."""
+        if o is None:
+            return False
+        l, x, y = o
+        if l["jan"] == 0:
+            return l["modo"] == "empe" and y == 1040 and 40 <= x <= 1880
+        j = next((j for j in estado_s["janelas"] if j["id"] == l["jan"]), None)
+        if j is None or y != j["y"] or not (j["x"] <= x <= j["x"] + j["w"] and 40 <= x <= 1880):
+            return False
+        # a borda tem que estar À VISTA: nenhuma janela por cima naquele ponto (a lista vai de baixo pra cima)
+        lista = estado_s["janelas"]
+        em = [k for k in lista if k["x"] <= x < k["x"] + k["w"] and k["y"] <= y + 4 < k["y"] + k["h"]]
+        return bool(em) and em[-1]["id"] == j["id"]
 
     jan_codigo = {"id": 11, "x": 320, "y": 330, "w": 980, "h": 600, "ativa": True, "maximizada": False, "cheia": False,
                   "programa": "code", "titulo": "capri.py — VS Code"}
@@ -152,8 +176,9 @@ def main() -> int:
         p = v.get("NOVA · Capri (pegar)")
         if p is None:
             print(subprocess.run(["xwininfo", "-display", TELA, "-root", "-tree"], capture_output=True, text=True).stdout[:3000])
-        checa("o pegador (cabeça/tronco) está em cima da borda da janela ativa, perto do canto direito",
-              p is not None and 320 + 980 - 220 < p[0] < 320 + 980 and p[1] < 330 < p[1] + p[3] + 60, p)
+        o = onde()
+        checa("ela escolheu um lugar apoiado (borda de janela ou chão, nunca no ar)",
+              apoiada(o, [jan_codigo, jan_pasta]), o)
         foto(saida / "01-sentada-na-janela.png")
         ev(ev="voce_disse", texto="capri, o que tu acha desse código?", origem="voz")
         ev(ev="estado", estado="pensando")
@@ -164,14 +189,21 @@ def main() -> int:
         ev(ev="estado", estado="dormindo")
         colher(1.0)
 
-        print("-- a janela anda: ela vai junto --")
+        print("-- a janela anda: se ela está nela, vai junto --")
+        o = onde()
+        na_codigo = o is not None and o[0]["jan"] == 11
+        p0 = mapeadas().get("NOVA · Capri (pegar)")
         for i in range(12):
             jan_codigo["x"] = 320 + i * 20; jan_codigo["y"] = 330 - i * 5
             sentir(janelas=[dict(jan_brave), dict(jan_pasta), dict(jan_codigo)])
             colher(0.08)
         colher(1.0)
         p = mapeadas().get("NOVA · Capri (pegar)")
-        checa("foi junto com a janela", p is not None and jan_codigo["x"] + 980 - 220 < p[0] < jan_codigo["x"] + 980, p)
+        if na_codigo:
+            checa("estava na janela: foi junto (andou o mesmo que ela)",
+                  p is not None and p0 is not None and abs((p[0] - p0[0]) - 220) < 30 and abs((p[1] - p0[1]) + 55) < 30, (p0, p))
+        else:
+            checa("não estava nessa janela: continuou apoiada", apoiada(onde(), [jan_codigo, jan_pasta]), onde())
         foto(saida / "04-janela-andou.png")
 
         print("-- o mouse dele chega perto: ela acena --")
@@ -220,18 +252,44 @@ def main() -> int:
         colher(1.2)
         foto(saida / "11-na-barra-de-tarefas.png")
         p = mapeadas().get("NOVA · Capri (pegar)")
-        checa("ela está embaixo (beira da barra de tarefas)", p is not None and p[1] > 700, p)
+        o = onde()
+        checa("continua apoiada (sentada só em janela; no chão, de pé)", apoiada(o, [jan_codigo, jan_pasta]), o)
+        if o and o[0]["jan"] == 0:
+            checa("no chão: de pé com o corpo todo à vista (acima da barra de tarefas)",
+                  p is not None and 560 < p[1] and p[1] + p[3] < 1040, p)
 
-        print("-- volta pra janela de pastas e a janela fecha: ela cai --")
+        print("-- janela encostada na direita da tela: pernas nunca pra fora da tela --")
+        jan_beira = {"id": 77, "x": 940, "y": 420, "w": 980, "h": 520, "ativa": True, "maximizada": False,
+                     "cheia": False, "programa": "code", "titulo": "beira.py — VS Code"}
+        jan_brave["ativa"] = False
+        sentir(janelas=[dict(jan_pasta), dict(jan_codigo), dict(jan_brave), dict(jan_beira)])
+        colher(3.0)
+        foto(saida / "11b-janela-na-beira.png")
+        o = onde()
+        checa("apoiada e longe da beira da tela", apoiada(o, [jan_codigo, jan_pasta, jan_beira]), o)
+        if o and o[0]["modo"] == "sentada" and o[1] > 1700:
+            checa("sentada perto da beira direita: olha pra dentro", o[0].get("lado") == "esq", o)
+        sentir(janelas=[dict(jan_pasta), dict(jan_codigo), dict(jan_brave)])
+        colher(2.0)
+
+        print("-- a janela onde ela está fecha: ela cai --")
         jan_brave["ativa"] = False; jan_pasta["ativa"] = True
         sentir(janelas=[dict(jan_brave), dict(jan_codigo), dict(jan_pasta)])
         colher(3.0)
         foto(saida / "12-na-pasta.png")
-        sentir(janelas=[dict(jan_brave), dict(jan_codigo)])
+        o = onde()
+        dela = o[0]["jan"] if o else 0
+        print(f"     ela está em: {o}")
+        sentir(janelas=[dict(j) for j in (jan_brave, jan_codigo, jan_pasta) if j["id"] != dela])
         colher(0.3)
         foto(saida / "13-janela-fechou-caindo.png")
         colher(1.5)
         foto(saida / "14-pousou-depois-de-cair.png")
+        if dela:
+            o = onde()
+            checa("a janela dela fechou: caiu e ficou apoiada", o is not None and apoiada(o, [jan_codigo, jan_pasta])
+                  and o[0]["jan"] != dela, o)
+        sentir(janelas=[dict(jan_brave), dict(jan_codigo), dict(jan_pasta)])
 
         print("-- ele começa a digitar: ela sai; chamou: a barra da Capri abre --")
         sentir(semTecla=0.1)
@@ -258,6 +316,9 @@ def main() -> int:
         colher(1.4)
         foto(saida / "18-apontando-pro-clique.png")
         checa("trabalhando: ela aparece mesmo com ele digitando antes", "NOVA · Capri (pegar)" in mapeadas(), list(mapeadas()))
+        o = onde()
+        checa("foi pra perto do alvo do clique, apoiada", o is not None and apoiada(o, [jan_codigo, jan_pasta])
+              and abs(o[1] - 1500) < 400 and abs(o[2] - 820) < 450, o)
         ev(ev="estado", estado="dormindo")
         sentir(semTecla=999)
         colher(2.0)

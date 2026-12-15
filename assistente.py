@@ -1960,16 +1960,11 @@ class Ciclo:
         return True
 
     def capri_pode_olhar(self, firme: bool = False) -> bool:
-        """Os olhos da Capri (jarvis/capri/olhos.py): só ela, no Modo Voz, dormindo
-        (sem conversa no ar), sem jogo, gravação, foco nem tela bloqueada."""
-        if (self.persona != "capri" or not self.agente.no_ajudante or self.estado is not Estado.DORMINDO
-                or self.jogo or self.gravando or self.em_foco() or self.agente.ocupado
-                or self._pergunta is not None or self._locutor is not None):
-            return False
-        if not firme:      # a cada 2 s: só o barato (o gdbus da tela bloqueada fica pra hora de olhar)
-            return True
-        from jarvis.nucleo import tela
-        return not tela.bloqueada()
+        """Os olhos da Capri (jarvis/capri/olhos.py): ela ativa no Modo Voz e sem conversa
+        no meio (pra não falar por cima). 16/12/2026, ordem do Léo: nada mais bloqueia
+        (jogo, gravação, foco, WhatsApp, senha: ele confia totalmente nela)."""
+        return (self.persona == "capri" and self.agente.no_ajudante and self.estado is Estado.DORMINDO
+                and not self.agente.ocupado and self._pergunta is None and self._locutor is None)
 
     def comentar_capri(self, fala: str) -> bool:
         """Um comentário espontâneo dela sobre a tela. False = agora não dá (descarta)."""

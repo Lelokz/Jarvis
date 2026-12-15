@@ -128,21 +128,26 @@ Cyberpunk: Edgerunners 2, SÓ do Léo e nunca liberada pra ninguém.
   - **Barra x companheira:** ele usando a tela (digitou/clicou por > 1,8 s) = a
     barra dela (`BarraAjudante.qml`, `capri: true`: casco quebrado + busto);
     parado ou ela trabalhando = a companheira (`CapriCompanheira.qml`), uma
-    janela transparente que não pega clique, com o corpo de lado
-    (`qml/capri/CapriLado.qml`) sentado na quina da janela ativa (ou na beira
-    da barra de tarefas quando tudo está maximizado). Fala pelo balão.
+    janela transparente que não pega clique. Fala pelo balão.
+  - **Onde ela fica (16/12, ordem dele): QUALQUER lugar, ela escolhe.** Sentada
+    em qualquer ponto da borda de cima de uma janela (corpo de lado,
+    `qml/capri/CapriLado.qml`), de pé em cima de uma janela ou em qualquer ponto
+    do chão (beira da barra de tarefas; sentada ali as pernas saíam da tela).
+    Nunca no ar. Nota por lugar: janela ativa, gosto de sentar, longe do mouse
+    dele, "fica onde está bem" e o gosto do momento (`humor`); a cada 40–110 s
+    ela pode mudar sozinha. Lugar tampado/maximizado/fora da tela = muda.
   - **Corpo:** glitch + teletransporte, arrastar (janela "pegador" só na
     cabeça/tronco), gravidade, pouso nas bordas de cima das janelas.
   - **Sentidos** (`jarvis/capri/sentidos.py` + `interface/sentidos_qt.py`, X11):
     janelas (some = cai, mexe = vai junto, maximiza = muda de lugar), mouse
     dele perto da cabeça = tchauzinho, digitando/parado, tela cheia/jogo =
     some.
-  - **Olhos** (`jarvis/capri/olhos.py`): ela olha a tela sozinha (trocou de
-    programa e ficou 6 s, ou ele parado de 1,5 a 10 min) e comenta OU fica
-    calada (Sonnet, ~4 s, persona dela). Freio: 4 min entre olhadas, 8 por
-    hora. Nunca em WhatsApp/senha/banco/aba anônima, jogo, gravação, foco, tela
-    cheia ou bloqueada, nem com conversa no ar. O que ela disse vai de nota pro
-    cérebro (se ele responder, ela sabe do que falava).
+  - **Olhos** (`jarvis/capri/olhos.py`): enquanto ela está ativa, olha a tela
+    sozinha (trocou de programa e ficou 6 s, abriu outro site/arquivo e ficou
+    10 s, ou ele parado: a cada 2–5 min até 10 min) e comenta OU fica calada
+    (Sonnet, ~4 s, persona dela). 16/12, ordem dele: SEM freio e SEM bloqueio
+    (WhatsApp, senha, aba anônima, jogo, gravação, foco: ele confia nela). Só
+    não fala por cima de uma conversa. O que ela disse vai de nota pro cérebro.
   - **Cursor dela:** rosa com contorno verde e glitch (`cursor.py`, "capri"); antes
     de cada clique/apontar, `ajudante.AO_MIRAR` emite `capri_mira` e o corpo
     dela vai pra perto do alvo e aponta.

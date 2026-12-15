@@ -55,7 +55,19 @@ class Mesa(QWidget):
             p.setBrush(QColor("#d5d9e0") if clara else QColor("#3a4152"))
             for i in range(min(14, (h - 70) // 34)):
                 p.drawRoundedRect(x + 30, y + 60 + i * 34, 200 + (i * 173) % max(60, w - 300), 14, 7, 7)
-        p.fillRect(0, 1040, 1920, 40, QColor("#101318"))     # a barra de tarefas
+        p.end()
+
+
+class Painel(QWidget):
+    """A barra de tarefas: uma janela "dock" com reserva de espaço (strut), como a do
+    Cinnamon. Assim a área livre da tela (Screen.desktopAvailableHeight) acaba em 1040."""
+    def __init__(self) -> None:
+        super().__init__(None, Qt.FramelessWindowHint)
+        self.setGeometry(0, 1040, 1920, 40)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#101318"))
         p.end()
 
 
@@ -67,6 +79,17 @@ def main() -> int:
         ["xprop", "-id", str(int(mesa.winId())), "-f", "_NET_WM_WINDOW_TYPE", "32a",
          "-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DESKTOP"]))
     QTimer.singleShot(400, lambda: mesa.setGeometry(0, 0, 1920, 1080))
+    painel = Painel()
+    painel.show()
+    wid = str(int(painel.winId()))
+    QTimer.singleShot(300, lambda: (
+        subprocess.run(["xprop", "-id", wid, "-f", "_NET_WM_WINDOW_TYPE", "32a",
+                        "-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK"]),
+        subprocess.run(["xprop", "-id", wid, "-f", "_NET_WM_STRUT_PARTIAL", "32c",
+                        "-set", "_NET_WM_STRUT_PARTIAL", "0,0,0,40,0,0,0,0,0,0,0,1919"]),
+        subprocess.run(["xprop", "-id", wid, "-f", "_NET_WM_STRUT", "32c",
+                        "-set", "_NET_WM_STRUT", "0,0,0,40"])))
+    QTimer.singleShot(450, lambda: painel.setGeometry(0, 1040, 1920, 40))
     relogio = QTimer()
     relogio.timeout.connect(mesa.ler)
     relogio.start(100)

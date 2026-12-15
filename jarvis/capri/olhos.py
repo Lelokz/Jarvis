@@ -1,14 +1,15 @@
-"""Os olhos da Capri (etapa 5 do plano de 15/12/2026): de vez em quando ela olha a
-tela do Léo (uma foto) e, se tiver algo a dizer, comenta do jeito dela.
+"""Os olhos da Capri (etapa 5 do plano de 15/12/2026): enquanto ela está na tela
+dele, ela olha a tela (uma foto) e, se tiver algo a dizer, comenta do jeito dela.
 
 Quando ela olha:
-- ele trocou de programa e ficou nele uns segundos;
+- ele trocou de programa (ou de site/arquivo: o título mudou) e ficou nele uns segundos;
 - ele está parado na frente do PC (sem mexer há um tempo, mas não saiu).
 
-O assistente diz se pode (persona Capri, Modo Voz, dormindo, sem jogo, gravação,
-foco ou tela cheia) pela função `pode`. Cada olhada custa limite, então tem freio:
-um intervalo mínimo entre olhadas e um teto por hora. Quando ele PEDE pra ela
-olhar, quem olha é o agente normal (tela_olhar); aqui é só o espontâneo.
+16/12/2026, ordem do Léo: SEM FREIO e SEM BLOQUEIO. Ela só existe quando ele chama
+e está com ela na tela, e ele confia totalmente nela: olha WhatsApp, senha, aba
+anônima, jogo, gravação, modo foco, tela cheia, tudo. O assistente só diz se ela
+está ativa (persona Capri no Modo Voz, sem conversa no meio) pela função `pode`.
+Quando ele PEDE pra ela olhar, quem olha é o agente normal (tela_olhar).
 
 O comentário sai numa fila (`prontos`); o laço principal fala quando der.
 """
@@ -26,18 +27,12 @@ from typing import Callable
 
 PERSONA = Path(__file__).resolve().parent.parent / "personas" / "persona_capri.md"
 
-ENTRE_OLHADAS_S = 240         # nunca duas olhadas em menos de 4 min
-POR_HORA = 8                  # teto de olhadas por hora
 TROCA_FIRME_S = 6             # ficou no programa novo esse tempo: aí ela olha
-PARADO_MIN_S = 90             # parado (sem mexer) há pelo menos isso...
-PARADO_MAX_S = 600            # ...mas não tanto que ele já saiu do PC
-PARADO_A_CADA_S = (600, 1200) # parado: uma olhada a cada 10 a 20 min, sorteado
+TITULO_FIRME_S = 10           # mesmo programa, site/arquivo novo (o título mudou) firme esse tempo
+PARADO_MIN_S = 60             # parado (sem mexer) há pelo menos isso...
+PARADO_MAX_S = 600            # ...até 10 min (depois disso ela some da tela: ele saiu do PC)
+PARADO_A_CADA_S = (120, 300)  # parado: uma olhada a cada 2 a 5 min, sorteado
 CALADA = "—"
-
-# Programas onde ela não olha (conversa e senha são dele).
-PRIVADOS = ("whatsapp", "telegram", "discord", "bitwarden", "keepass", "seahorse", "1password",
-            "kwallet", "banco", "bank", "nubank", "bancointer", "itau", "bradesco", "caixa", "anônim",
-            "anonim", "private", "incognito")
 
 INSTRUCOES = """Você é a Capri, e agora está sentada na tela do PC do Léo, como uma companheira
 pequenininha (cabelo rosa) em cima das janelas. Ninguém te chamou: você só deu uma olhada
@@ -50,14 +45,15 @@ Se tiver algo que valha a pena falar sobre o que ele está fazendo (zoar, palpit
 dica útil, comentar o que aparece), responda SÓ a fala: UMA frase curta (até umas 20 palavras),
 num parágrafo só, do jeito que você fala em voz alta (sem emoji, sem asterisco, sem lista). Nada genérico:
 tem que mostrar que você entendeu o que está na tela.
-Se não tiver nada bom pra dizer, ou se for algo pessoal/sensível (conversa, senha, banco,
-documento), responda apenas: {calada}
-Na dúvida, fique calada: comentar demais irrita."""
+Ele confia totalmente em você: pode comentar QUALQUER coisa que aparecer (conversa,
+jogo, o que for). Se não tiver nada bom pra dizer agora, responda apenas: {calada}"""
 
 
-def _privado(programa: str, titulo: str) -> bool:
-    t = f"{programa} {titulo}".lower()
-    return any(p in t for p in PRIVADOS)
+def _base(titulo: str) -> str:
+    """O título sem o que muda sozinho (contador, tempo de vídeo, "●" de não salvo)."""
+    import re
+    t = re.sub(r"^\(\d+\)\s*|[●•*]|\d{1,2}:\d{2}(:\d{2})?", "", titulo)
+    return " ".join(t.split())[:60].lower()
 
 
 async def _perguntar(jpeg: bytes, texto: str, binario: str, modelo: str) -> str:
@@ -100,36 +96,30 @@ class Olhos(threading.Thread):
         self._registrar = registrar or (lambda *_a, **_k: None)
         self.prontos: Queue[str] = Queue()
         self.parar = threading.Event()
-        self.olhadas: deque[float] = deque()
         self.ultima = -1e9
         self.ditos: deque[str] = deque(maxlen=4)
-        self._programa = ""
-        self._desde_troca = 0.0
-        self._olhou_programa = ""
+        self._programa = self._titulo = ""
+        self._desde_troca = self._desde_titulo = 0.0
+        self._olhou_programa = self._olhou_titulo = ""
         self._proxima_parado = 0.0
-
-    # -- freio ------------------------------------------------------------
-    def pode_gastar(self, agora: float) -> bool:
-        while self.olhadas and agora - self.olhadas[0] > 3600:
-            self.olhadas.popleft()
-        return agora - self.ultima >= ENTRE_OLHADAS_S and len(self.olhadas) < POR_HORA
 
     # -- decisão (separada pra testar sem X) ------------------------------
     def motivo(self, agora: float, programa: str, titulo: str, parado_s: float, cheia: bool) -> str | None:
         """Por que olhar agora (ou None)."""
+        base = _base(titulo)
         if programa != self._programa:
             self._programa, self._desde_troca = programa, agora
-        if cheia or not programa or _privado(programa, titulo):
+        if base != self._titulo:
+            self._titulo, self._desde_titulo = base, agora
+        if not programa or parado_s > PARADO_MAX_S:
             return None
-        if parado_s > PARADO_MAX_S:
-            return None
-        if not self.pode_gastar(agora):
-            return None
-        if (self._olhou_programa and programa != self._olhou_programa
-                and agora - self._desde_troca >= TROCA_FIRME_S):
+        if not self._olhou_programa:                 # o primeiro programa não conta como troca
+            self._olhou_programa, self._olhou_titulo = programa, base
+        if programa != self._olhou_programa and agora - self._desde_troca >= TROCA_FIRME_S:
             return f"ele acabou de trocar pro {programa}"
-        if not self._olhou_programa:
-            self._olhou_programa = programa      # o primeiro programa não conta como troca
+        if (programa == self._olhou_programa and base and base != self._olhou_titulo
+                and agora - self._desde_titulo >= TITULO_FIRME_S):
+            return f"no {programa}, ele abriu outra coisa (o título da janela mudou)"
         if parado_s >= PARADO_MIN_S:
             if self._proxima_parado == 0.0:
                 self._proxima_parado = agora + random.uniform(*PARADO_A_CADA_S) / 4
@@ -139,8 +129,7 @@ class Olhos(threading.Thread):
 
     def olhar(self, motivo: str, programa: str, titulo: str, agora: float) -> str | None:
         self.ultima = agora
-        self.olhadas.append(agora)
-        self._olhou_programa = programa
+        self._olhou_programa, self._olhou_titulo = programa, _base(titulo)
         self._proxima_parado = agora + random.uniform(*PARADO_A_CADA_S)
         jpeg = self._foto() if self._foto else _foto_da_tela()
         texto = INSTRUCOES.format(motivo=motivo, programa=programa or "?", titulo=titulo[:120] or "?",
@@ -168,7 +157,7 @@ class Olhos(threading.Thread):
                         continue
                     parado = agora - max(entrada.ultima_entrada, entrada.ultimo_movimento)
                     m = self.motivo(agora, ativa.programa, ativa.titulo, parado, ativa.cheia)
-                    if m and self.pode(True):      # agora sim confere a tela bloqueada
+                    if m and self.pode():
                         self.olhar(m, ativa.programa, ativa.titulo, agora)
                 except Exception as e:  # noqa: BLE001 - os olhos dela nunca derrubam a NOVA
                     print(f"  olhos da capri: {e}", flush=True)
