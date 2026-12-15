@@ -499,34 +499,35 @@ Window {
             sujo = null
             var texto = comp.st === "segura" || comp.st === "caindo" || comp.gl > 0.3 ? "" : comp.legendaAgora()
             if (!texto) return
-            g.font = "600 22px 'Inter Variable'"
-            var linhas = quebrar(g, texto, 460), larg = 0
+            // 15/12: 40% menor e na fonte Chakra Petch (escolha dele, "fonte A")
+            g.font = "600 14px 'Chakra Petch'"
+            var linhas = quebrar(g, texto, 276), larg = 0
             for (var i = 0; i < linhas.length; i++) larg = Math.max(larg, g.measureText(linhas[i]).width)
-            var tw = Math.max(larg, 120) + 44, bh = 22 + linhas.length * 30
+            var tw = Math.max(larg, 72) + 26, bh = 13 + linhas.length * 18
             var c = comp.cabeca()
-            var esquerda = c[0] - tw - 60 > 10          // cabe à esquerda da cabeça? senão vai pra direita
-            var bx = esquerda ? c[0] - tw - 60 : c[0] + 60
-            var by = comp.clamp(c[1] - bh - 50, 30, comp.height - bh - 60)
+            var esquerda = c[0] - tw - 36 > 10          // cabe à esquerda da cabeça? senão vai pra direita
+            var bx = esquerda ? c[0] - tw - 36 : c[0] + 36
+            var by = comp.clamp(c[1] - bh - 30, 20, comp.height - bh - 40)
             bx = comp.clamp(bx, 10, comp.width - tw - 10)
             function forma(dx, dy) {
-                var k = 14, rx = bx + dx, ry = by + dy
+                var k = 8, rx = bx + dx, ry = by + dy
                 g.beginPath(); g.moveTo(rx + k, ry); g.lineTo(rx + tw, ry); g.lineTo(rx + tw, ry + bh - k)
                 if (esquerda) {
-                    g.lineTo(rx + tw - k, ry + bh); g.lineTo(rx + tw - 26, ry + bh); g.lineTo(rx + tw + 40, ry + bh + 30)
-                    g.lineTo(rx + tw - 54, ry + bh); g.lineTo(rx, ry + bh)
+                    g.lineTo(rx + tw - k, ry + bh); g.lineTo(rx + tw - 16, ry + bh); g.lineTo(rx + tw + 24, ry + bh + 18)
+                    g.lineTo(rx + tw - 32, ry + bh); g.lineTo(rx, ry + bh)
                 } else {
-                    g.lineTo(rx + tw - k, ry + bh); g.lineTo(rx + 54, ry + bh); g.lineTo(rx - 40, ry + bh + 30)
-                    g.lineTo(rx + 26, ry + bh); g.lineTo(rx, ry + bh)
+                    g.lineTo(rx + tw - k, ry + bh); g.lineTo(rx + 32, ry + bh); g.lineTo(rx - 24, ry + bh + 18)
+                    g.lineTo(rx + 16, ry + bh); g.lineTo(rx, ry + bh)
                 }
                 g.lineTo(rx, ry + k); g.closePath()
             }
-            forma(5, 4); g.fillStyle = "#9b2cff"; g.fill()
-            forma(0, 0); g.fillStyle = "rgba(12,6,14,0.95)"; g.fill(); g.lineWidth = 2.5
+            forma(3, 2.5); g.fillStyle = "#9b2cff"; g.fill()
+            forma(0, 0); g.fillStyle = "rgba(12,6,14,0.95)"; g.fill(); g.lineWidth = 2
             g.strokeStyle = comp.modoFala === "ouvindo" ? "#38d39f" : comp.modoFala === "pensando" ? "#9b7bff" : "#ff1f55"; g.stroke()
-            g.fillStyle = g.strokeStyle; g.font = "800 12px 'Inter Variable'"; g.textBaseline = "alphabetic"
-            g.fillText(comp.rotuloAgora().split("").join(" "), bx + 20, by - 9)
-            g.fillStyle = "#f6eaf0"; g.font = "600 22px 'Inter Variable'"; g.textBaseline = "middle"
-            for (i = 0; i < linhas.length; i++) g.fillText(linhas[i], bx + 22, by + 26 + i * 30)
+            g.fillStyle = g.strokeStyle; g.font = "700 8px 'Chakra Petch'"; g.textBaseline = "alphabetic"
+            g.fillText(comp.rotuloAgora().split("").join(" "), bx + 12, by - 5)
+            g.fillStyle = "#f6eaf0"; g.font = "600 14px 'Chakra Petch'"; g.textBaseline = "middle"
+            for (i = 0; i < linhas.length; i++) g.fillText(linhas[i], bx + 13, by + 16 + i * 18)
             sujo = [bx - 50, by - 30, tw + 110, bh + 80]
         }
     }
