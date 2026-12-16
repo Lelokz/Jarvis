@@ -23,10 +23,12 @@ Item {
     // ---- tempos
     readonly property real tLider: 0.35     // o raio desce (líder, em degraus)
     readonly property real tImpacto: 0.5    // bate: ela se forma
-    readonly property real tCarga: 3.95     // arcos aumentam nela
-    readonly property real tVira: 4.2       // ela vira raio
-    readonly property real tChega: 4.42     // o raio chega no lugar da pequena
-    readonly property real tFim: 5.0
+    // 16/12/2026 (pedido do Léo): sem o 2º tchauzinho (ela já tinha parado de falar, só
+    // perdia tempo). A carinha debochada encurtou e tudo depois dela veio 0,75 s antes.
+    readonly property real tCarga: 3.2      // arcos aumentam nela
+    readonly property real tVira: 3.45      // ela vira raio
+    readonly property real tChega: 3.67     // o raio chega no lugar da pequena
+    readonly property real tFim: 4.25
     readonly property real tremor: 9 * Math.max(t > tImpacto ? pulso(t - tImpacto, 0.12) : 0, t > tVira ? 0.5 * pulso(t - tVira, 0.1) : 0)
 
     // escurece a tela enquanto ela está grande (o raio brilha mais no escuro)
@@ -41,7 +43,7 @@ Item {
         // ---- ela grandona
         readonly property real kGrande: cena.t < cena.tImpacto ? 0 : cena.t < cena.tVira ? 0.82 + 0.18 * cena.estouro((cena.t - cena.tImpacto) / 0.45)
                                         : Math.max(0, 1 - (cena.t - cena.tVira) / 0.1)
-        readonly property real deboche: cena.t > 2.7 && cena.t < 3.85 ? cena.suave((cena.t - 2.7) / 0.25) * (1 - cena.suave((cena.t - 3.6) / 0.25)) : 0
+        readonly property real deboche: cena.t > 2.55 && cena.t < 3.3 ? cena.suave((cena.t - 2.55) / 0.2) * (1 - cena.suave((cena.t - 3.05) / 0.25)) : 0
         Item {
             id: grande
             anchors.fill: parent
@@ -49,7 +51,7 @@ Item {
             z: 1
             CapriFrente {
                 escala: 1.75 * Math.max(0.02, mundo.kGrande) * cena.height / 1080
-                pose: cena.t < 2.7 || cena.t > 3.85 ? "acenando" : "parada"
+                pose: cena.t < 2.55 ? "acenando" : "parada"
                 t: cena.t
                 fala: cena.fala >= 0 ? Math.max(cena.fala, mundo.deboche * 0.55)
                       : cena.t > 1.2 && cena.t < 2.5 ? 0.35 + 0.65 * Math.abs(Math.sin(cena.t * 9.7) * Math.sin(cena.t * 3.3 + 1)) : mundo.deboche * 0.55

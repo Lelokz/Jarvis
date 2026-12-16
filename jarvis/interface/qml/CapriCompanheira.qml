@@ -274,9 +274,9 @@ Window {
             // perto de virar raio, confere de novo pra onde ela vai (a janela pode ter mexido)
             if (!avisouOi && tg > tImpactoOi) avisarOi()
             // perto de virar raio: se o lugar escolhido sumiu (a janela mexeu), escolhe outro
-            if (!grandeFixo && tg > 3.9) { grandeFixo = true; if (!lugarValido(grandeLugar)) grandeLugar = sortear(0); grandeAlvo = alvoDe(grandeLugar) }
-            if (tg >= 4.42 && st === "fora") { chegar(grandeLugar); gl = 0; colapso = 0; mudar(lugar.modo) }
-            if (tg >= 5.0) grandona = false
+            if (!grandeFixo && tg > 3.15) { grandeFixo = true; if (!lugarValido(grandeLugar)) grandeLugar = sortear(0); grandeAlvo = alvoDe(grandeLugar) }
+            if (tg >= 3.67 && st === "fora") { chegar(grandeLugar); gl = 0; colapso = 0; mudar(lugar.modo) }
+            if (tg >= 4.25) grandona = false   // os tempos são os da EntradaGrande (tChega 3,67, tFim 4,25)
             if (st === "fora") return
         }
 
@@ -472,7 +472,7 @@ Window {
                 yScale: 1 - comp.colapso * 0.985; xScale: 1 + comp.colapso * 0.8
             },
             Scale {   // a pequena se forma do raio da entrada grandona (com molinha)
-                readonly property real k: comp.grandona ? Math.max(0.03, comp.estouro((comp.tGrande - 4.42) / 0.35)) : 1
+                readonly property real k: comp.grandona ? Math.max(0.03, comp.estouro((comp.tGrande - 3.67) / 0.35)) : 1
                 origin.x: comp.usaLado ? (comp.olhaDireita ? 578 : 380) * comp.s : 440 * comp.s
                 origin.y: (comp.usaLado ? 1195 : 1990) * comp.s
                 xScale: k; yScale: k
