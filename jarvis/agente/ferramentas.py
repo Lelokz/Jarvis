@@ -128,8 +128,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
 
     if pedir_desbloqueio is not None:
         @tool("pedir_desbloqueio",
-              "Desbloqueia a tela do PC (as travas conferem antes quem pediu; o resultado diz "
-              "se destravou ou se foi pro celular dele confirmar). É o único jeito de "
+              "Desbloqueia a tela do PC (as travas conferem antes quem pediu: a voz dele ou o "
+              "contato dele no WhatsApp desbloqueia direto). É o único jeito de "
               "desbloquear: não existe comando que você possa usar.",
               {})
         async def _desbloquear(args):

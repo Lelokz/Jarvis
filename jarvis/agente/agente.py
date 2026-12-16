@@ -471,6 +471,7 @@ class Agente:
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()
         self._esforco_atual = self._esforco_desejado()
+        self._permissao_atual = self.cfg.modo_permissao
         self._local_atual = self.cerebro["modelo"] == "local"
         return ClaudeAgentOptions(
             cli_path=self.binario,
@@ -912,6 +913,16 @@ class Agente:
                 elif self._modelo_atual != self._modelo_desejado():
                     self._modelo_atual = self._modelo_desejado()
                     await self._cliente.set_model(self._modelo_atual)
+                # 15/12/2026 (Léo): a Capri, com a voz dele (PC) ou o contato dele (WhatsApp),
+                # trabalha SEM o bloqueio do modo automático ("o sistema bloqueou"). As
+                # travas da voz (hooks: as regras dele) continuam valendo nesse modo.
+                permissao = self._permissao_desejada()
+                if getattr(self, "_permissao_atual", self.cfg.modo_permissao) != permissao:
+                    try:
+                        await self._cliente.set_permission_mode(permissao)
+                        self._permissao_atual = permissao
+                    except Exception as e:  # noqa: BLE001 - recusou: segue no modo de antes
+                        print(f"  permissão {permissao}: não deu ({e})", flush=True)
                 self._marca.touch()
                 await self._cliente.query(mensagem)
             except Exception as e:
@@ -1412,20 +1423,18 @@ class Agente:
         self.bloquear_ao_terminar = True
         return "Feito: a tela bloqueia assim que você terminar de falar."
 
+    def _permissao_desejada(self) -> str:
+        if self.persona == "capri" and not (self.voz is not None and self.voz.quem != "leo"):
+            return "bypassPermissions"
+        return self.cfg.modo_permissao
+
     def _pedir_desbloqueio(self) -> str:
-        from jarvis.nucleo import desbloqueio, tela
+        from jarvis.nucleo import tela
         if not tela.bloqueada():
             return "A tela já está desbloqueada."
-        if self.liberar_por_whats is not None:
-            # 13/12/2026 (fase 4, regra dele): a trava da voz já conferiu (escrito do número
-            # dele, a voz dele, ou o sim dele por escrito). Sem app: desbloqueia direto.
-            return "Desbloqueado." if tela.desbloquear() else "Não consegui desbloquear a tela."
-        pedido = desbloqueio.criar()
-        # O aviso é só pelo app do Jarvis (notificação e "Desbloquear o PC?").
-        # Nada de WhatsApp: o Léo não pediu (23/10/2026).
-        self.saidas.put(Saida("desbloqueio", pedido["id"]))
-        return ("Mandei a confirmação pro celular do usuário. O PC só desbloqueia se ele tocar "
-                "em Sim no app, nos próximos 3 minutos. Diga isso em uma frase.")
+        # 13/12/2026 (fase 4) e 15/12 (Léo): a trava da voz já conferiu (a voz dele, o
+        # número dele no WhatsApp, ou o sim dele). O app não existe mais: desbloqueia direto.
+        return "Desbloqueado." if tela.desbloquear() else "Não consegui desbloquear a tela."
 
     def _mandou_whats(self, jid: str, nome: str, texto: str) -> None:
         pessoa = self.whatsapp.pessoa(jid) if self.whatsapp else nome
