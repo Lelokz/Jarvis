@@ -170,6 +170,7 @@ class Maos:
         from Xlib import X, XK, display
         from Xlib.ext import xtest
         self.X, self.XK, self.xtest = X, XK, xtest
+        self.teclado_dela = None         # 16/12: função (tecla, baixo) do teclado só dela
         self.d = display.Display()
         try:     # sem a apresentação da XFixes, o esconder o cursor trava a conexão (16/12)
             self.d.xfixes_query_version()
@@ -186,6 +187,8 @@ class Maos:
         return self.d.keysym_to_keycode(s)
 
     def _aperta(self, kc: int, baixo: bool) -> None:
+        if self.teclado_dela is not None:
+            return self.teclado_dela(kc, baixo)
         self.xtest.fake_input(self.d, self.X.KeyPress if baixo else self.X.KeyRelease, kc)
         self.d.sync()
 
@@ -222,7 +225,7 @@ class Maos:
     def digitar(self, texto: str, colar=None) -> None:
         """Letra por letra, no ritmo de gente, sem nunca trocar o mapa do teclado. O que não
         tem tecla (emoji, º, travessão) vai por `colar(trecho)`."""
-        rec = teclado.Receitas(); rec.atualizar()
+        rec = teclado.Receitas(); rec.atualizar(proprio=self.teclado_dela is not None)
         self._shift, self._altgr = self._kc("shift"), self.d.keysym_to_keycode(0xfe03) or 108
         for trecho, teclas in teclado.pedacos(texto, rec):
             if teclas is None:
@@ -578,10 +581,14 @@ def servir() -> int:
             if seguir["maos"] is None:
                 seguir["maos"] = Maos()          # conexão X só da thread do Qt
             seguir["maos"]._ir(x, y)
-    if dela is None:
-        tela.ao_mover = ao_mover
+    tela.ao_mover = ao_mover
+    maos_dela = Maos()                   # as mesmas teclas, saindo pelo teclado DELA
     if dela is not None:
-        tela.ao_mover = dela.mover
+        def ao_mover_dela(x, y):
+            dela.mover(x, y); ao_mover(x, y)
+        tela.ao_mover = ao_mover_dela
+        frente.ao_abrir = dela.janela_nova
+        maos_dela.teclado_dela = dela.apertar_tecla
         import atexit
         import signal as _sinal
         atexit.register(dela.remover)
@@ -628,12 +635,39 @@ def servir() -> int:
         ponte.pedir.emit(pedido, ev)
         ev.wait(espera)
 
+    usando = {"dela": False}             # o último clique foi com o mouse dela?
+
+    def com_o_dela(x: float, y: float, trazer: bool = True) -> bool:
+        """Põe o mouse dela no ponto e diz se dá pra clicar com ele. Painel, menu do Cinnamon
+        e barra de título só obedecem o mouse principal: aí é o jeito emprestado."""
+        if dela is None:
+            return False
+        dela.mover(x, y)
+        try:
+            tipo, janela = dela.embaixo(int(x), int(y))
+        except Exception as e:  # noqa: BLE001
+            print(f"mouse dela: não vi o que tem em {x},{y} ({e})", flush=True)
+            tipo, janela = "sistema", 0
+        if trazer:
+            usando["dela"] = tipo != "sistema"
+            if tipo == "janela":
+                dela.trazer(janela); dela.mirar(janela); time.sleep(0.06)
+        return tipo != "sistema"
+
+    def maos_do_teclado(combo: str = "") -> Maos:
+        """O teclado dela; atalho do sistema (Super, Alt+Tab, Ctrl+Alt+T...) só o principal faz."""
+        c = combo.lower().replace(" ", "")
+        sistema = any(p in ("super", "win", "super_l", "print") for p in c.split("+")) or c.startswith(("alt+tab", "alt+f", "ctrl+alt+"))
+        if dela is None or not usando["dela"] or sistema or not dela.alvo_do_teclado():
+            return maos
+        return maos_dela
+
     def colar(trecho: str) -> None:
         """Cola um trecho que não tem tecla e devolve o que ele tinha copiado. Shift+Insert
         cola tanto no navegador quanto no terminal."""
         pedir_no_qt({"copiar": trecho})
         try:
-            time.sleep(0.05); maos.tecla("shift+Insert"); time.sleep(0.25)
+            time.sleep(0.05); maos_do_teclado().tecla("shift+Insert"); time.sleep(0.25)
         finally:
             pedir_no_qt({"descopiar": True})
 
@@ -654,9 +688,7 @@ def servir() -> int:
                         pedir_no_qt({"ir": [x, y]})
                         time.sleep(0.05)
                         pedir_no_qt({"onda": [x, y]})
-                        if dela is not None:
-                            dela.mover(x, y)
-                            dela.ativar_em(x, y)
+                        if com_o_dela(x, y):
                             dela.clicar(int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
                         else:
                             maos.clique_invisivel(x, y, int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
@@ -665,9 +697,9 @@ def servir() -> int:
                         x1, y1, x2, y2 = pedido["arrastar"]
                         pedir_no_qt({"ir": [x1, y1]})
                         pedir_no_qt({"onda": [x1, y1]})
-                        if dela is not None:
+                        if com_o_dela(x1, y1):
                             # segura, a setinha anda (e o mouse dela junto, arrastando de verdade), solta
-                            dela.mover(x1, y1); dela.ativar_em(x1, y1); time.sleep(0.08)
+                            time.sleep(0.08)
                             dela.botao(1, True); time.sleep(0.15)
                             pedir_no_qt({"ir": [x2, y2]}, espera=8.0)
                             dela.mover(x2, y2); time.sleep(0.15)
@@ -692,11 +724,11 @@ def servir() -> int:
                         pedir_no_qt({"onda": [x2, y2]})
                         time.sleep(0.2)
                     elif "digitar" in pedido:
-                        maos.digitar(str(pedido["digitar"]), colar)
+                        maos_do_teclado().digitar(str(pedido["digitar"]), colar)
                     elif "tecla" in pedido:
-                        maos.tecla(str(pedido["tecla"]))
+                        maos_do_teclado(str(pedido["tecla"])).tecla(str(pedido["tecla"]))
                     elif "rolar" in pedido:
-                        if dela is not None:
+                        if dela is not None and com_o_dela(*dela.onde(), trazer=False):
                             dela.rolar(int(pedido["rolar"]), bool(pedido.get("lado")))
                         else:
                             # rola onde a SETINHA DELA está (antes rolava onde o mouse dele estava)

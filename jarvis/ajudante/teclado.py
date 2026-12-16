@@ -39,15 +39,16 @@ class Receitas:
         self.X.XCloseDisplay.argtypes = [C.c_void_p]
         self.tabela: dict[int, tuple[int, int]] = {}
 
-    def atualizar(self) -> None:
-        """Lê o teclado de novo (ele pode ter trocado de layout ou ligado o Caps Lock)."""
+    def atualizar(self, proprio: bool = False) -> None:
+        """Lê o teclado de novo (ele pode ter trocado de layout ou ligado o Caps Lock).
+        `proprio`: vai digitar pelo teclado DELA, que não tem o Caps Lock nem o layout dele."""
         d = self.X.XOpenDisplay(None)     # conexão nova: o mapa vem fresco, sem tratar avisos
         if not d:
             raise OSError("sem tela X")
         try:
             e = _Estado()
             self.X.XkbGetState(d, 0x100, C.byref(e))
-            fixo = (e.grupo << 13) | (e.travados & (CAPS | 0x10))
+            fixo = 0 if proprio else (e.grupo << 13) | (e.travados & (CAPS | 0x10))
             tabela: dict[int, tuple[int, int]] = {}
             mods, sym = C.c_uint(), C.c_ulong()
             for extra in (0, SHIFT, ALTGR, SHIFT | ALTGR):

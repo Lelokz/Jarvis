@@ -26,9 +26,15 @@ def _ids() -> dict[str, int]:
     return {n.strip(): int(i) for n, i in re.findall(r"[⎡⎜⎣↳\s]*(.+?)\s+id=(\d+)", lista)}
 
 
+_TIPO_ERRO = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)
+_ERRO = _TIPO_ERRO(lambda _d, _e: 0)
+
+
 class MouseDela:
-    def __init__(self, mestre: int, teste: int) -> None:
-        self.mestre = mestre
+    def __init__(self, mestre: int, teste: int, teclado: int, teste_teclado: int) -> None:
+        self.mestre, self.teclado = mestre, teclado
+        self.alvo = 0                    # a janela onde o teclado DELA escreve
+        self.janelas: set[int] = set()   # as que já existiam quando ela escolheu o alvo
         self._trava = threading.Lock()
         self.X = C.CDLL("libX11.so.6")
         self.Xi = C.CDLL("libXi.so.6")
@@ -43,6 +49,10 @@ class MouseDela:
         self.dev = C.c_void_p(self.Xi.XOpenDevice(self.d, C.c_ulong(teste)))
         if not self.dev:
             raise OSError("não abriu o XTEST do mouse dela")
+        self.kdev = C.c_void_p(self.Xi.XOpenDevice(self.d, C.c_ulong(teste_teclado)))
+        if not self.kdev:
+            raise OSError("não abriu o XTEST do teclado dela")
+        self.X.XSetErrorHandler(_ERRO)    # janela que fechou no meio não derruba o processo
         self.raiz = C.c_ulong(self.X.XDefaultRootWindow(self.d))
         # 16/12 (2ª versão): a setinha do Linux do mouse dela fica INVISÍVEL (só a setinha
         # desenhada aparece; antes as duas brigavam e piscavam). O cursor vale por janela,
@@ -65,7 +75,8 @@ class MouseDela:
             if f"{NOME} pointer" not in ids:
                 subprocess.run(["xinput", "create-master", NOME], check=True, timeout=5)
                 ids = _ids()
-            return cls(ids[f"{NOME} pointer"], ids[f"{NOME} XTEST pointer"])
+            return cls(ids[f"{NOME} pointer"], ids[f"{NOME} XTEST pointer"], ids[f"{NOME} keyboard"],
+                       ids[f"{NOME} XTEST keyboard"])
         except Exception as e:  # noqa: BLE001 - sem o mouse dela, volta o jeito antigo
             print(f"mouse dela: não deu ({e}); usando o jeito antigo", flush=True)
             return None
@@ -105,65 +116,107 @@ class MouseDela:
         except Exception:  # noqa: BLE001 - nunca derruba o clique
             pass
 
+    def janela_nova(self, _janela: int) -> None:
+        """Abriu algo (menu, janela): a setinha do Linux não pode aparecer nem por um instante."""
+        self.esconder_setinha_do_linux()
+
     def _vigiar(self) -> None:
-        """Menu que abre embaixo dela parada também esconde (4x por segundo)."""
+        """Garantia: confere 4x por segundo, além do aviso de janela nova."""
         import time
         while True:
             time.sleep(0.25)
             self.esconder_setinha_do_linux()
 
-    def ativar_em(self, x: int, y: int) -> None:
-        """Igual ao clique de um mouse normal: a janela clicada vira a ATIVA (e o teclado
-        vai pra ela). O Cinnamon só faz isso sozinho pro mouse principal. Menus e popups
-        (override-redirect) não são ativados: eles já são da janela que os abriu."""
+    # ---- onde ela está clicando ------------------------------------------------------
+
+    def embaixo(self, x: int, y: int) -> "tuple[str, int]":
+        """O que tem no ponto, na visão de quem clica (a setinha transparente não conta):
+        ("janela", id) conteúdo de um programa; ("popup", id) menu ou lista aberta;
+        ("sistema", 0) painel, menu do Cinnamon, barra de título, área vazia."""
+        from Xlib import X, display
+        d = display.Display()
         try:
-            from Xlib import X, display, protocol
-            d = display.Display()
             raiz = d.screen().root
-            NET_ATIVA = d.intern_atom("_NET_ACTIVE_WINDOW")
-            lista = raiz.get_full_property(d.intern_atom("_NET_CLIENT_LIST_STACKING"), X.AnyPropertyType)
-            clientes = list(lista.value) if lista else []
-            topo = None
-            for filho in reversed(raiz.query_tree().children):        # de cima pra baixo
-                a = filho.get_attributes()
-                if a.map_state != X.IsViewable:
-                    continue
-                g = filho.get_geometry()
-                if g.x <= x < g.x + g.width and g.y <= y < g.y + g.height:
-                    topo = (filho, a.override_redirect)
-                    break
-            if topo is None or topo[1]:
-                d.close(); return
-            # o cliente (janela do programa) cujo quadro é esse filho da raiz
-            alvo = None
-            for c in reversed(clientes):
-                w = d.create_resource_object("window", c)
-                pai = w
+            r, ch = C.c_ulong(), C.c_ulong()
+            rx, ry, wx, wy = (C.c_double() for _ in range(4))
+            bt = (C.c_int * 3)(); mods = (C.c_int * 4)(); grp = (C.c_int * 4)()
+            with self._trava:
+                self.Xi.XIQueryPointer(self.d, self.mestre, self.raiz, C.byref(r), C.byref(ch), C.byref(rx), C.byref(ry),
+                                       C.byref(wx), C.byref(wy), bt, mods, grp)
+            topo = ch.value
+            if not topo:
+                return "sistema", 0
+            lista = raiz.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType)
+            for c in (lista.value if lista else []):
                 try:
-                    while True:
-                        q = pai.query_tree()
-                        if q.parent.id == raiz.id:
+                    w = d.create_resource_object("window", c)
+                    pai = w
+                    while pai.id != topo:
+                        pai = pai.query_tree().parent
+                        if not pai or pai.id == raiz.id:
                             break
-                        pai = q.parent
-                except Exception:  # noqa: BLE001
+                    if not pai or pai.id != topo:
+                        continue
+                    g = w.get_geometry(); o = raiz.translate_coords(w, 0, 0)
+                    ox, oy = o.x, o.y
+                    dentro = ox <= x < ox + g.width and oy <= y < oy + g.height
+                    return ("janela", c) if dentro else ("sistema", 0)
+                except Exception:  # noqa: BLE001 - fechou no meio
                     continue
-                if pai.id == topo[0].id:
-                    alvo = c
-                    break
-            if alvo is None:
-                d.close(); return
-            atual = raiz.get_full_property(NET_ATIVA, X.AnyPropertyType)
-            if atual and atual.value and atual.value[0] == alvo:
-                d.close(); return
-            ev = protocol.event.ClientMessage(window=d.create_resource_object("window", alvo), client_type=NET_ATIVA,
-                                              data=(32, [2, X.CurrentTime, 0, 0, 0]))
-            raiz.send_event(ev, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
-            d.flush()
-            import time
-            time.sleep(0.12)
+            w = d.create_resource_object("window", topo)
+            classe = " ".join(w.get_wm_class() or ()).lower()
+            if w.get_attributes().override_redirect and "cinnamon" not in classe and "muffin" not in classe and classe:
+                return "popup", topo
+            return "sistema", 0
+        finally:
             d.close()
-        except Exception as e:  # noqa: BLE001
-            print(f"mouse dela: não ativou a janela ({e})", flush=True)
+
+    def _janelas(self) -> "tuple[int, set[int]]":
+        """(a janela ativa dele, todas as abertas)"""
+        from Xlib import X, display
+        d = display.Display()
+        try:
+            raiz = d.screen().root
+            a = raiz.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), X.AnyPropertyType)
+            l = raiz.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType)
+            return (int(a.value[0]) if a and a.value else 0), set(l.value if l else [])
+        finally:
+            d.close()
+
+    def mirar(self, janela: int) -> None:
+        """O teclado DELA passa a escrever nesta janela. O dele continua onde estava."""
+        self.alvo, self.janelas = janela, self._janelas()[1]
+        with self._trava:
+            self.Xi.XISetFocus(self.d, self.teclado, C.c_ulong(janela), C.c_ulong(0))
+            self.X.XSync(self.d, 0)
+
+    def trazer(self, janela: int) -> None:
+        """Traz a janela pra frente sem tirar o teclado dele de onde está."""
+        from Xlib import X, display, protocol
+        d = display.Display()
+        try:
+            w = d.create_resource_object("window", janela)
+            d.screen().root.send_event(
+                protocol.event.ClientMessage(window=w, client_type=d.intern_atom("_NET_RESTACK_WINDOW"),
+                                             data=(32, [2, 0, X.Above, 0, 0])),
+                event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            d.sync()
+        finally:
+            d.close()
+
+    def alvo_do_teclado(self) -> bool:
+        """Antes de digitar: se abriu uma janela NOVA depois do clique dela (programa, aba de
+        salvar...), é nela que se escreve. Se foi ele que trocou de janela, ela fica na dela.
+        False = não tem onde escrever com o teclado dela."""
+        ativa, abertas = self._janelas()
+        if ativa and (ativa not in self.janelas or self.alvo not in abertas):
+            self.mirar(ativa)
+        return self.alvo in abertas
+
+    def apertar_tecla(self, kc: int, baixo: bool) -> None:
+        with self._trava:
+            self.Xt.XTestFakeDeviceKeyEvent(self.d, self.kdev, int(kc), int(bool(baixo)), None, 0, C.c_ulong(0))
+            self.X.XSync(self.d, 0)
 
     def botao(self, b: int, aperta: bool) -> None:
         eixos = (C.c_int * 2)(0, 0)
