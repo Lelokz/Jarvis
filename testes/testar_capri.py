@@ -278,6 +278,11 @@ def main() -> int:
     fonte_p = (RAIZ / "jarvis/personas/persona_capri.md").read_text()
     checa("a Capri tem a regra de achar outro jeito", "## Não desiste: acha outro jeito" in fonte_p)
 
+    from jarvis.agente.agente import _MUDA_CONFIG
+    checa("Modo Voz: mudar configuração por comando é barrado", bool(_MUDA_CONFIG.search("gsettings set org.nemo.desktop desktop-layout 'false'")))
+    checa("Modo Voz: só olhar configuração por comando passa", not _MUDA_CONFIG.search("gsettings get org.nemo.desktop desktop-layout"))
+    checa("a regra nº 1 (tudo pela tela) está na Capri", "REGRA Nº 1 DELE" in fonte_p)
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

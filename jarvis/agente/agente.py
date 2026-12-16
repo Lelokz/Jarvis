@@ -294,6 +294,12 @@ SEM_ESPERA_DA_VOZ = {"ToolSearch", "Read", "Glob", "Grep", "LS", "TodoWrite", "W
                      "mcp__jarvis__whatsapp_conversa", "mcp__jarvis__whatsapp_enquetes"}
 SONNET = "claude-sonnet-5-5"
 # Comandos que abrem programa/site/pasta: barrados no Modo Ajudante (lá é tudo pelo cursor).
+# 16/12/2026 (regra nº 1 do Léo): no Modo Voz configuração se muda PELA TELA, com o
+# cursor dela. Ela "arrumou" a área de trabalho por gsettings/gio e ele ficou bravo.
+_MUDA_CONFIG = re.compile(
+    r"\bgsettings\s+(set|reset)\b|\bdconf\s+(write|reset|load)\b|\bgio\s+set\b|"
+    r"\bxdg-(settings|mime)\s+(set|default)\b")
+
 _ABRE_COISA = re.compile(
     r"(^|[;&|(]\s*|\b(?:nohup|setsid|exec|env)\s+|/)"
     r"(xdg-open|gio\s+open|gtk-launch|brave(?:-browser)?|firefox|google-chrome|chromium(?:-browser)?|"
@@ -1321,6 +1327,12 @@ class Agente:
                 "permissionDecisionReason": "Modo Voz ligado: o Léo quer VER você fazer. Abra pela "
                                             "tela com tela_olhar/tela_fazer e o teu cursor (clique no ícone, "
                                             "na barra de endereço, pesquise), nunca por comando."}}
+        if terminal and self.no_ajudante and self.lado == "pc" and _MUDA_CONFIG.search(comando):
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "Modo Voz: configuração se muda PELA TELA, com o teu cursor "
+                                            "(Configurações do sistema, botão direito, preferências do "
+                                            "programa), pra ele ver. Comando só pra olhar."}}
         if terminal and re.search(r"jarvis[./]cofre", comando) and self.persona != "capri":
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
