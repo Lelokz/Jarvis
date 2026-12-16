@@ -161,10 +161,10 @@ def main() -> int:
     from jarvis import ajudante as _aj
     checa("o gancho do ajudante está no ciclo", "_aj.AO_MIRAR = self._capri_mira" in (RAIZ / "assistente.py").read_text())
 
-    print("-- 15/12: mandou dormir = ela SAI da tela (não fica comentando sozinha) --")
+    print("-- 15/12: dormiu (qualquer motivo, até silêncio) = ela SAI da tela (não fica comentando sozinha) --")
     trocas = []
     for motivo, sai in (("você pediu", True), ("fechou a barra", True), ("botão parar", True),
-                        ("8 s sem fala", False)):
+                        ("8 s sem fala", True)):
         c4 = assistente.Ciclo.__new__(assistente.Ciclo)
         c4.persona = "capri"
         c4.trocar_persona = lambda nome, c=c4: (trocas.append(nome), setattr(c, "persona", nome))

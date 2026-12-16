@@ -1464,11 +1464,11 @@ Window {
         // Modo Voz: a tela fica normal; tu chama, ela acorda e a barra abre. Dormiu, fecha.
         // A Capri de corpo inteiro na tela fala pelo balão dela: aí a barra fica fechada.
         aberta: janela.modoAjudante && interno.estado !== "dormindo" && !capriComp.naTela
-        capri: janela.persona === "capri"
+        capriPedido: janela.persona === "capri"
         estado: interno.estado
         nivelMic: interno.nivel
-        corPersona: tema.persona
-        nomePersona: janela.persona === "friday" ? "FRIDAY" : janela.persona === "capri" ? "CAPRI" : "JARVIS"
+        corPedido: tema.persona
+        nomePedido: janela.persona === "friday" ? "FRIDAY" : janela.persona === "capri" ? "CAPRI" : "JARVIS"
         onFechar: janela.sairDoAjudante()
     }
     // A Capri companheira (etapa 5, 14/12/2026): só no Modo Voz, só a Capri.

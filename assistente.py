@@ -484,6 +484,12 @@ class Ciclo:
         if pendente is not None:
             self._registrar_evento(pendente)
 
+        if self.persona == "capri":
+            # A entrada grandona: o raio cai e ela aparece em ~0,6 s. O "oi" espera ela
+            # aparecer (antes ela dava oi com a tela ainda vazia). "ouvindo" primeiro: é o
+            # que dispara a entrada na tela.
+            self._mudar_estado("ouvindo")
+            time.sleep(0.7)
         self._falar(self.persona_cfg.saudacao)
         self.estado = Estado.ACORDADO
         self._renovar("janela aberta")
@@ -502,9 +508,10 @@ class Ciclo:
         # sim, não atravessa o sono.
         self._contexto = ""
         self._ctx_whats = None
-        # 15/12/2026: a Capri só fica na tela enquanto ele quer. Mandou dormir, fechou a
-        # barra ou parou = ela SAI da tela (senão os olhos dela seguiam comentando sozinhos).
-        if self.persona == "capri" and motivo in ("você pediu", "fechou a barra", "botão parar"):
+        # 15/12/2026: a Capri só fica na tela enquanto ele quer: dormiu (por qualquer motivo,
+        # inclusive 30 s sem resposta) = ela SAI da tela. Antes, no "sem fala", ela ficava, os
+        # olhos dela comentavam sozinhos e a entrada grandona voltava a cada minuto.
+        if self.persona == "capri":
             self.trocar_persona("jarvis")
         self._mudar_estado("dormindo")
         self.emissor.emitir("dormiu", motivo=motivo)

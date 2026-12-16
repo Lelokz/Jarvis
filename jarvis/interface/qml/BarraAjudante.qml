@@ -22,6 +22,16 @@ Window {
     // A Capri (14/12/2026): a barra dela é a da maquete aprovada (o busto dela atrás da ponta
     // esquerda, contorno quebrado, lascas): mais larga e mais alta pro busto caber.
     property bool capri: false
+    // 15/12/2026: quem manda é a janela (capriPedido/nomePedido/corPedido), mas a barra só
+    // troca de cara ABERTA. Fechando (o X dorme a NOVA e a persona volta pro Jarvis no meio
+    // da animação) ela continua com a cara que tinha: antes parecia que havia duas barras.
+    property bool capriPedido: false
+    property string nomePedido: "JARVIS"
+    property color corPedido: "#4da3ff"
+    function copiarPersona() { capri = capriPedido; nomePersona = nomePedido; corPersona = corPedido }
+    onCapriPedidoChanged: if (aberta || !visible) copiarPersona()
+    onNomePedidoChanged: if (aberta || !visible) copiarPersona()
+    onCorPedidoChanged: if (aberta || !visible) copiarPersona()
     width: Math.round((capri ? 1100 : 980) * escala)
     height: Math.round((capri ? Math.max(480, 300 + linhasLegenda * 32) : 270 + (linhasLegenda - 1) * 32) * escala)
     // Janela de verdade, não "filha" da janela grande: senão o Cinnamon some com
@@ -59,7 +69,7 @@ Window {
     // `aberta` true = abre com a mola; false = encolhe de volta pra bolinha e some.
     property bool aberta: false
     onAbertaChanged: {
-        if (aberta) { sair.stop(); if (!visible) abrindo = 0; visible = true; raise(); entrar.restart() }
+        if (aberta) { copiarPersona(); sair.stop(); if (!visible) abrindo = 0; visible = true; raise(); entrar.restart() }
         else if (visible) { entrar.stop(); sair.restart() }
     }
     onVisibleChanged: if (visible && abrindo === 0) entrar.restart()
