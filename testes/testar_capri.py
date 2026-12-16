@@ -248,6 +248,19 @@ def main() -> int:
     checa("a janela grande não abre (nem pela bandeja)", "JANELA_NA_PRATELEIRA = True" in fonte_i
           and "com_janela=not JANELA_NA_PRATELEIRA" in fonte_i)
 
+    print("-- 15/12: cofre das senhas (só a Capri, só a voz dele, diário) --")
+    from jarvis.agente import travas as _tr
+    checa("voz de outra pessoa não usa o cofre",
+          _tr.precisa_do_leo("Bash", {"command": "cd x && .venv/bin/python -m jarvis.cofre lista"}, RAIZ / "nada.md")
+          == "usar as senhas do Léo (o cofre)")
+    fonte_ag = (RAIZ / "jarvis/agente/agente.py").read_text()
+    checa("Jarvis e Friday não usam o cofre", "O cofre das senhas é só da Capri" in fonte_ag)
+    from jarvis import cofre as _cf
+    fonte_cf = (RAIZ / "jarvis/cofre.py").read_text()
+    checa("a senha nunca é impressa (só vai pra entrada do comando ou pro teclado)",
+          "print(senha" not in fonte_cf and "input=senha" in fonte_cf)
+    checa("todo uso anota no diário", fonte_cf.count("anotar(") >= 4)
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

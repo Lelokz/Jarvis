@@ -21,6 +21,8 @@ import re
 from pathlib import Path
 
 _BASH = [
+    # 15/12/2026: o cofre das senhas (jarvis/cofre.py) é só do Léo (e só pela Capri).
+    (re.compile(r"jarvis[./]cofre"), "usar as senhas do Léo (o cofre)"),
     (re.compile(r"(^|[;&|`(]|\s)(sudo|rm|rmdir|shred|unlink|mv|dd|truncate|chmod|chown|crontab)\s"),
      "apagar, mover ou mexer em arquivo"),
     (re.compile(r"\bfind\b.*\s-delete\b|\bgio\s+(trash|remove|move|rename|save|copy)\b"),

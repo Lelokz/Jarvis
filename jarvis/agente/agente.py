@@ -1317,6 +1317,11 @@ class Agente:
                 "permissionDecisionReason": "Modo Voz ligado: o Léo quer VER você fazer. Abra pela "
                                             "tela com tela_olhar/tela_fazer e o teu cursor (clique no ícone, "
                                             "na barra de endereço, pesquise), nunca por comando."}}
+        if terminal and re.search(r"jarvis[./]cofre", comando) and self.persona != "capri":
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "O cofre das senhas é só da Capri (regra do Léo). Diga "
+                                            "isso em uma frase: pra usar senha, ele chama a Capri."}}
         if terminal and travas.mexe_na_tela(comando):
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
