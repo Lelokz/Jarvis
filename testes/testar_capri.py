@@ -202,6 +202,13 @@ def main() -> int:
     checa("'Hey Capri' na voz de outra pessoa: quem atende é a Friday",
           'voz.quem == "outra"' in fonte_a and 'self.trocar_persona("friday")' in fonte_a and "_acordou_capri" in fonte_a)
 
+    print("-- 15/12: 'Mas, Capri' não acorda (o Whisper confere o 'ei/hey') --")
+    R = assistente.Ciclo._CHAMOU_CAPRI
+    for t in ("Ei Capri", "Ei, Capri.", "Hey Capri", "O rei Capri.", "Oi Capri"):
+        checa(f"acorda com {t!r}", bool(R.search(t)))
+    for t in ("Mas Capri...", "Mascapi", "Must copy.", "Mas, Capri, para", "a Capri", "Capri", "essa é Capri"):
+        checa(f"não acorda com {t!r}", not R.search(t))
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

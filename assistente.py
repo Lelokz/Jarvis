@@ -1001,11 +1001,34 @@ class Ciclo:
         else:
             self._acordado(bloco)
 
+    # 15/12/2026: o modelo da "Hey Capri" aprendeu só o "Capri" e disparava com "Mas,
+    # Capri" (nota ~1,0), até ditando no VS Code. O Whisper confere o que foi dito: só
+    # acorda com "ei/hey" (ou "rei", como o Whisper às vezes escreve) logo antes de "Capri".
+    _CHAMOU_CAPRI = re.compile(r"\b(h?ei+|h?ey+|rei|ê|oi)\b[\s,.!?]*c[aá]p?ri", re.IGNORECASE)
+
+    def _chamada_da_capri_confere(self) -> bool:
+        import numpy as np
+        audio = np.frombuffer(self.ww.audio_recente(), dtype=np.int16).astype(np.float32) / 32768
+        try:
+            texto = self.transcritor.transcrever(audio).texto
+        except Exception:  # noqa: BLE001 - sem Whisper, vale o modelo (como antes)
+            return True
+        ok = bool(self._CHAMOU_CAPRI.search(texto or ""))
+        if not ok:
+            self.registrador.registrar_estado("capri_recusada", ouvido=texto)
+            print(f"  hey capri recusado: ouvi {texto!r}", flush=True)
+        return ok
+
     def _dormindo(self, bloco: bytes) -> None:
         disparou, evento = self.ww.processar(bloco)
         if evento is not None:
             self._registrar_evento(evento)
         if disparou:
+            capri = self.cfg.capri
+            if (capri is not None and capri.ligada and getattr(self.ww, "ultimo_rotulo", None) == capri.modelo_wake
+                    and not self._chamada_da_capri_confere()):
+                self.ww.reiniciar()
+                return
             self.acordar(self.ww.ultimo_score)
 
     def _registrar_evento(self, evento: wakeword.Evento) -> None:

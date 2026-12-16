@@ -141,6 +141,10 @@ class Detector:
 
     # ----------------------------------------------------------------------
 
+    def audio_recente(self) -> bytes:
+        """Os ~2 s antes do disparo (o pré-roll): pra conferir o que foi dito."""
+        return b"".join(self._pre_roll)
+
     @property
     def rotulo(self) -> str:
         return self._rotulo
