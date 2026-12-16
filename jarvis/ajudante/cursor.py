@@ -21,8 +21,10 @@ O canal é um socket unix (uma linha JSON por pedido, uma por resposta):
     {"cor": "#ff6fb5"}  {"esconder": true}  {"ping": true}
 Coordenadas: as da tela inteira, em pixels reais.
 
-Os cliques e teclas de verdade vão pelo XTest (X11). O ponteiro do Léo pula
-pro lugar só no instante do clique e volta pra onde estava.
+16/12/2026: os cliques vão pelo MOUSE DELA (mouse_dela.py, um 2º mouse de verdade
+do X11), que anda junto com a setinha desenhada. O mouse do Léo ela nunca toca.
+(Se o X não deixar criar o mouse dela, volta o jeito antigo: o ponteiro dele pula
+pro lugar só no instante do clique.) As teclas ainda vão pelo XTest comum.
 """
 from __future__ import annotations
 
@@ -43,6 +45,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from jarvis import canal
 
 SOCKET = canal.pasta() / "jarvis-cursor.sock"
+MOUSE_DELA_LIGADO = False   # o 2º mouse de verdade (mouse_dela.py); liga depois do teste ao vivo
 COR_PADRAO = "#4da3ff"
 
 
@@ -272,6 +275,7 @@ class Tela(QWidget):
         self.cor(COR_PADRAO)
         self.pos = QPointF(area.center())
         self.anim = None                 # (ini, dur, de, para, controle, evento)
+        self.ao_mover = None             # 16/12: o mouse dela anda junto com a setinha
         self.ondas: list[tuple[float, QPointF]] = []
         self.aperto_ate = 0.0
         self.parado_desde = time.monotonic()
@@ -327,6 +331,11 @@ class Tela(QWidget):
             s = _suave(u); w = 1 - s
             self.pos = QPointF(w * w * de.x() + 2 * w * s * ctl.x() + s * s * para.x(),
                                w * w * de.y() + 2 * w * s * ctl.y() + s * s * para.y())
+            if self.ao_mover is not None:
+                try:
+                    self.ao_mover(self.pos.x() + self.origem.x(), self.pos.y() + self.origem.y())
+                except Exception:  # noqa: BLE001
+                    pass
             if u >= 1:
                 self.anim = None
                 evento.set()
@@ -440,6 +449,22 @@ def servir() -> int:
     app.setQuitOnLastWindowClosed(False)
     tela = Tela()
     maos = Maos()
+    from jarvis.ajudante.mouse_dela import MouseDela
+    # 16/12/2026: pronto e testado escondido, mas DESLIGADO até o teste ao vivo com o Léo
+    # (há relatos de área de trabalho travando ao criar o 2º mouse; nenhum do Cinnamon).
+    # Liga com JARVIS_MOUSE_DELA=1 (teste) ou trocando MOUSE_DELA_LIGADO.
+    dela = MouseDela.criar() if (MOUSE_DELA_LIGADO or os.environ.get("JARVIS_MOUSE_DELA") == "1") else None
+    if dela is not None:
+        tela.ao_mover = dela.mover
+        import atexit
+        import signal as _sinal
+        atexit.register(dela.remover)
+        # desligou (kill): tira o mouse dela do Linux antes de sair. O relógio deixa o
+        # Python rodar o tratador mesmo com o Qt parado esperando.
+        _sinal.signal(_sinal.SIGTERM, lambda *_: (dela.remover(), os._exit(0)))
+        _sinal.signal(_sinal.SIGINT, lambda *_: (dela.remover(), os._exit(0)))
+        acorda_py = QTimer(); acorda_py.timeout.connect(lambda: None); acorda_py.start(500)
+        print(f"mouse dela pronto (id {dela.mestre})", flush=True)
     ponte = Ponte()
 
     def no_qt(pedido: dict, ev) -> None:
@@ -477,14 +502,26 @@ def servir() -> int:
                         pedir_no_qt({"ir": [x, y]})
                         time.sleep(0.05)
                         pedir_no_qt({"onda": [x, y]})
-                        maos.clicar(x, y, int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
+                        if dela is not None:
+                            dela.mover(x, y)
+                            dela.clicar(int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
+                        else:
+                            maos.clicar(x, y, int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
                         time.sleep(0.2)
                     elif "arrastar" in pedido:
                         x1, y1, x2, y2 = pedido["arrastar"]
                         pedir_no_qt({"ir": [x1, y1]})
                         pedir_no_qt({"onda": [x1, y1]})
-                        threading.Thread(target=pedir_no_qt, args=({"ir": [x2, y2]},), daemon=True).start()
-                        maos.arrastar(x1, y1, x2, y2)
+                        if dela is not None:
+                            # segura, a setinha anda (e o mouse dela junto, arrastando de verdade), solta
+                            dela.mover(x1, y1); time.sleep(0.08)
+                            dela.botao(1, True); time.sleep(0.15)
+                            pedir_no_qt({"ir": [x2, y2]}, espera=8.0)
+                            dela.mover(x2, y2); time.sleep(0.15)
+                            dela.botao(1, False)
+                        else:
+                            threading.Thread(target=pedir_no_qt, args=({"ir": [x2, y2]},), daemon=True).start()
+                            maos.arrastar(x1, y1, x2, y2)
                         pedir_no_qt({"onda": [x2, y2]})
                         time.sleep(0.2)
                     elif "digitar" in pedido:
@@ -492,7 +529,7 @@ def servir() -> int:
                     elif "tecla" in pedido:
                         maos.tecla(str(pedido["tecla"]))
                     elif "rolar" in pedido:
-                        maos.rolar(int(pedido["rolar"]))
+                        (dela or maos).rolar(int(pedido["rolar"]))
                     else:
                         pedir_no_qt(pedido)
                     f.write(b'{"ok": true}\n')
