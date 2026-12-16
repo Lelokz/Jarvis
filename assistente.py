@@ -1405,6 +1405,8 @@ class Ciclo:
         elif s.tipo == "zap_mandado":    # mandou no WhatsApp: o pop-up mostra e fecha (13/11)
             dados = json.loads(s.texto)
             self.zap_mandado(dados["jid"], dados["texto"])
+        elif s.tipo == "capri_lugar":    # 16/12/2026: ele mandou a Capri pra um lugar da tela
+            self.emissor.emitir("capri_lugar", **json.loads(s.texto))
         elif s.tipo == "palco":          # o palco do Ajudante (13/11/2026): a janela desenha
             self.emissor.emitir("palco", **json.loads(s.texto))
         elif s.tipo == "ajudante":       # o Modo Ajudante: a janela vira a barrinha (12/11/2026)

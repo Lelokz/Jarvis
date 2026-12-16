@@ -478,6 +478,7 @@ class Agente:
             persona=lambda: self.persona,
             ligar=self.ligar_para,
             investigar=self._investigar_com(),
+            capri_lugar=lambda d: self.saidas.put(Saida("capri_lugar", json.dumps(d, ensure_ascii=False))),
         )
         self._no_opus = False
         self._modelo_atual = self._modelo_desejado()

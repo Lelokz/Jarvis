@@ -290,6 +290,13 @@ def main() -> int:
     checa("digitar a senha no terminal da tela passa", bool(_COFRE_NA_TELA.search(".venv/bin/python -m jarvis.cofre digitar pc --motivo x --enter")))
     checa("sudo escondido pelo cofre não passa sem ele pedir", not _COFRE_NA_TELA.search(".venv/bin/python -m jarvis.cofre sudo --motivo x -- apt update"))
 
+    print("-- 16/12: ele manda ela pra um lugar; mouse dela ligado --")
+    checa("a ferramenta capri_lugar existe", '@tool("capri_lugar"' in fonte_f)
+    checa("o evento capri_lugar chega na janela", "capri_lugar" in (RAIZ / "jarvis/ponte/protocolo.py").read_text()
+          and "capriLugar" in (RAIZ / "jarvis/interface/ponte_qt.py").read_text())
+    checa("com lugar pedido ela não passeia sozinha", "!trabalhando && !pedido && t > vontadeEm" in fonte_c)
+    checa("o mouse dela está ligado", "MOUSE_DELA_LIGADO = True" in (RAIZ / "jarvis/ajudante/cursor.py").read_text())
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

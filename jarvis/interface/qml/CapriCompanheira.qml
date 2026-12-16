@@ -77,7 +77,7 @@ Window {
         if (a && a.cheia) return
         grandona = true; grandeIni = t; ultimaGrande = t; grandeFixo = false
         st = "fora"; gl = 0; colapso = 0; proximo = null
-        grandeLugar = sortear(0); grandeAlvo = alvoDe(grandeLugar); avisouOi = false
+        grandeLugar = lugarDoPedido() || sortear(0); grandeAlvo = alvoDe(grandeLugar); avisouOi = false
         console.log("capri: entrada grandona -> " + JSON.stringify(grandeLugar))
     }
     // 16/12/2026: o "oi" dela espera ESTE aviso (ela grandona acenando), não um tempo fixo
@@ -177,7 +177,68 @@ Window {
         for (var i = 0; i < cs.length; i++) { var n = nota(cs[i], alvo); if (n > nm) { nm = n; m = cs[i] } }
         return m || noChao(Math.round(width * 0.74))
     }
-    function lugarIdeal() { return (trabalhando && mira) ? melhor(mira) : melhor(null) }
+    function lugarIdeal() {
+        if (trabalhando && mira) return melhor(mira)
+        var lp = lugarDoPedido()
+        return lp || melhor(null)
+    }
+    // ---- 16/12/2026: ele manda ela pra um lugar ("senta no navegador", "vem pra cá") --------
+    // Fica lá (sem passear) até ele liberar ("livre") ou ela dormir.
+    property var pedido: null       // { onde, janela, modo, ponto: [x, y], escolhido }
+    function bate(j, q) {
+        q = q.toLowerCase()
+        return (j.programa || "").toLowerCase().indexOf(q) >= 0 || (j.titulo || "").toLowerCase().indexOf(q) >= 0
+    }
+    function pedirLugar(onde, nomeJanela, modo) {
+        if (onde === "livre") { pedido = null; vontadeEm = t + 6; return }
+        var mx = typeof sentidos !== "undefined" ? sentidos.mouseX - x : width / 2
+        var my = typeof sentidos !== "undefined" ? sentidos.mouseY - y : chao / 2
+        var pontos = { esquerda: [width * 0.1, chao * 0.6], direita: [width * 0.9, chao * 0.6],
+                       meio: [width / 2, chao * 0.5], mouse: [mx, my], chao: [width / 2, chao] }
+        pedido = { onde: onde, janela: nomeJanela, modo: modo, ponto: pontos[onde] || null, escolhido: null }
+        var l = lugarDoPedido()
+        console.log("capri: pedido " + onde + " " + nomeJanela + " " + modo + " -> " + JSON.stringify(l))
+        if (l && (st === "sentada" || st === "empe" || st === "fora") && !mesmoLugar(l, lugar)) ir(l)
+    }
+    function lugarDoPedido() {
+        var pd = pedido
+        if (!pd) return null
+        if (pd.escolhido && lugarValido(pd.escolhido)) return pd.escolhido
+        var cs = candidatos(), bons = []
+        function modoOk(c) { return !pd.modo || c.modo === pd.modo }
+        if (pd.onde === "janela") {
+            var js = janelas(), alvo = null
+            for (var i = 0; i < js.length; i++) if (bate(js[i], pd.janela) && (!alvo || js[i].ativa)) alvo = js[i]
+            if (alvo) {
+                pd.ponto = [alvo.x + alvo.w / 2, alvo.y]
+                for (var k = 0; k < cs.length; k++) if (cs[k].jan === alvo.id && modoOk(cs[k])) bons.push(cs[k])
+                if (!bons.length) for (k = 0; k < cs.length; k++) if (cs[k].jan === alvo.id) bons.push(cs[k])
+            }
+        } else if (pd.onde === "chao") {
+            for (var c = 0; c < cs.length; c++) if (!cs[c].jan) bons.push(cs[c])
+        }
+        var esc = null
+        if (bons.length) {
+            // na janela: o ponto da borda mais perto do meio dela; no chão: o mais perto do meio
+            var nd = 1e9
+            for (var b = 0; b < bons.length; b++) {
+                var p = pontoDo(bons[b]); if (!p) continue
+                var d = pd.ponto ? Math.abs(p[0] - pd.ponto[0]) + Math.abs(p[1] - pd.ponto[1]) * 0.5 : 0
+                if (d < nd) { nd = d; esc = bons[b] }
+            }
+        } else if (pd.ponto) {
+            // a janela sumiu/não cabe, ou é um lado da tela: o lugar que existe mais perto dali
+            var nd2 = 1e9
+            for (var e = 0; e < cs.length; e++) {
+                if (!modoOk(cs[e])) continue
+                var q = pontoDo(cs[e]); if (!q) continue
+                var d2 = Math.hypot(q[0] - pd.ponto[0], (q[1] - pd.ponto[1]) * 0.7)
+                if (d2 < nd2) { nd2 = d2; esc = cs[e] }
+            }
+        }
+        pd.escolhido = esc
+        return esc
+    }
     // 16/12/2026: ela ESCOLHE de verdade (antes a conta dava sempre o mesmo ponto, x=370):
     // sorteia entre os lugares bons, longe de onde está (`longe` px) e do mouse dele.
     function sortear(longe) {
@@ -258,7 +319,7 @@ Window {
         tAnt = agora; t += dt
         atualizarUso()
         var quer = querAparecer()
-        if (!ativa) grandona = false
+        if (!ativa) { grandona = false; pedido = null }
         if (!ativa && st !== "fora") { st = "fora"; gl = 0; colapso = 0; return }
         // 15/12: nunca mais "caindo pra sempre": conta quebrada ou queda de mais de 3 s
         if (st !== "fora" && (!isFinite(px) || !isFinite(py) || !isFinite(vxq) || !isFinite(vyq)
@@ -328,7 +389,7 @@ Window {
         avaliouEm = t
         // inquieta: de tempos em tempos ela muda de lugar sozinha (o gosto do momento muda)
         // 16/12/2026: ele reclamou que ela NUNCA se mexia sozinha (era 40–110 s e 60% de chance)
-        if (!trabalhando && t > vontadeEm) {
+        if (!trabalhando && !pedido && t > vontadeEm) {
             vontadeEm = t + 14 + Math.random() * 22
             var outro = sortear(350)
             if (!mesmoLugar(outro, lugar)) { ir(outro); return }
@@ -418,6 +479,7 @@ Window {
         function onPausaMudou(p) { comp.pausado = p; if (p) { comp.frase = null; comp.legenda = "" } }
         function onVoceDisse(texto, origem) { comp.frase = null; comp.legenda = "" }
         function onEstadoMudou(e) { if (e === "pensando" && !comp.tocando) comp.frase = null }
+        function onCapriLugar(onde, nomeJanela, modo) { if (comp.ativa) comp.pedirLugar(onde, nomeJanela, modo) }
         function onCapriMira(x, y, acao) {
             if (!comp.ativa) return
             comp.mira = { x: x - comp.x, y: y - comp.y }

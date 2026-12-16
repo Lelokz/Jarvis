@@ -45,7 +45,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from jarvis import canal
 
 SOCKET = canal.pasta() / "jarvis-cursor.sock"
-MOUSE_DELA_LIGADO = False   # o 2º mouse de verdade (mouse_dela.py); liga depois do teste ao vivo
+MOUSE_DELA_LIGADO = True    # o 2º mouse de verdade (mouse_dela.py); ligado a pedido dele em 16/12/2026
 COR_PADRAO = "#4da3ff"
 
 

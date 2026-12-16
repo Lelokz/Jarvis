@@ -75,7 +75,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
                    pc_ocupado: Callable[[], bool] | None = None,
                    persona: Callable[[], str] = lambda: "jarvis",
                    ligar: Callable[[str, str, str, str], str] | None = None,
-                   investigar=None):
+                   investigar=None,
+                   capri_lugar: Callable[[dict], None] | None = None):
     """`falas_do_pedido()` devolve o que o Léo falou desde que a tarefa começou.
     `chamar_o_opus(motivo)`: passa o pedido do modelo rápido para o forte."""
 
@@ -284,6 +285,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
         ferramentas.append(_trocar_modo)
     if palco is not None:
         ferramentas.append(_ferramenta_palco(palco))
+    if capri_lugar is not None and lado == "pc":
+        ferramentas.append(_ferramenta_capri_lugar(capri_lugar, persona))
     if casa is not None:
         ferramentas += _ferramentas_de_lembrar(casa, sessao_atual or (lambda: ""))
     return create_sdk_mcp_server("jarvis", tools=ferramentas)
@@ -737,6 +740,33 @@ PECAS_DO_PALCO = """PEÇAS PRONTAS (todas animadas; misture, ponha várias junta
 - Feito { texto; detalhe; icone; cor; dura: ms } (aviso de coisa feita fora da tela; use onde "canto")
 - Destaque { alvoX; alvoY; texto } (anel pulsando apontando um ponto da TELA, coordenadas da tela_olhar; use onde "livre")
 - Vidro { } (o fundo de vidro das peças, pra montar a sua) e Entrada { atraso } (faz o filho entrar com mola)"""
+
+
+def _ferramenta_capri_lugar(capri_lugar, persona):
+    """16/12/2026 (ideia aprovada pelo Léo): ele manda a Capri pra um lugar da tela."""
+    @tool("capri_lugar",
+          "SÓ a Capri: muda o lugar do TEU CORPO na tela dele quando ele pedir (\"senta no navegador\", "
+          "\"vai pro canto direito\", \"vem pra cá\", \"desce pro chão\", \"pode andar\"). `onde`: "
+          "\"janela\" (com `janela` = parte do nome do programa ou do título, ex. \"brave\", \"code\", "
+          "\"discord\"), \"esquerda\", \"direita\", \"meio\", \"mouse\" (perto do mouse DELE agora), "
+          "\"chao\", ou \"livre\" (volta a escolher e passear sozinha). `modo`: \"sentada\", \"empe\" ou vazio "
+          "(você escolhe). Você fica lá até ele liberar (ou até dormir).",
+          {"onde": str, "janela": str, "modo": str})
+    async def _capri_lugar(args):
+        if persona() != "capri":
+            return _texto("Só a Capri tem corpo na tela.", True)
+        onde = str(args.get("onde") or "").strip().lower()
+        if onde not in ("janela", "esquerda", "direita", "meio", "mouse", "chao", "livre"):
+            return _texto("onde: janela, esquerda, direita, meio, mouse, chao ou livre.", True)
+        janela = str(args.get("janela") or "").strip()
+        if onde == "janela" and not janela:
+            return _texto("Faltou `janela` (parte do nome do programa ou do título).", True)
+        modo = str(args.get("modo") or "").strip().lower()
+        modo = modo if modo in ("sentada", "empe") else ""
+        capri_lugar({"onde": onde, "janela": janela, "modo": modo})
+        return _texto("Livre de novo: você escolhe e passeia." if onde == "livre" else
+                      "Indo. Se a janela não existir ou não couber, você vai pro mais perto (olhe a tela se precisar).")
+    return _capri_lugar
 
 
 def _ferramenta_palco(palco):
