@@ -46,7 +46,7 @@ from jarvis import canal
 from jarvis.ajudante import teclado
 
 SOCKET = canal.pasta() / "jarvis-cursor.sock"
-MOUSE_DELA_LIGADO = True    # 16/12 (versão perfeita): mouse e teclado só dela; JARVIS_MOUSE_DELA=0 volta ao emprestado
+MOUSE_DELA_LIGADO = False   # 16/12 19h20: o teclado DELE parou no VS Code e no Brave com o 2º teclado criado; desligado até achar a causa. JARVIS_MOUSE_DELA=1 liga
 COR_PADRAO = "#4da3ff"
 
 

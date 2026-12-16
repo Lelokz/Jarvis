@@ -296,7 +296,7 @@ def main() -> int:
           and "capriLugar" in (RAIZ / "jarvis/interface/ponte_qt.py").read_text())
     checa("com lugar pedido ela não passeia sozinha", "!trabalhando && !pedido && t > vontadeEm" in fonte_c)
     cur = (RAIZ / "jarvis/ajudante/cursor.py").read_text(); cof = (RAIZ / "jarvis/cofre.py").read_text()
-    checa("o mouse e o teclado só dela estão ligados", "MOUSE_DELA_LIGADO = True" in cur and "maos_dela.teclado_dela" in cur)
+    checa("o mouse e o teclado só dela existem (desligados até achar por que o dele parou)", "MOUSE_DELA_LIGADO = " in cur and "maos_dela.teclado_dela" in cur)
     digita = cur[cur.index("    def digitar(self"):cur.index("    # ---- o clique EMPRESTADO")]
     checa("digitar nunca troca o mapa do teclado (travava o Cinnamon ~1 s por acento)", "change_keyboard_mapping" not in digita)
     checa("senha do cofre sai pelo cursor dela e nunca pelo copiar e colar", '"segredo": True' in cof and 'None if pedido.get("segredo") else colar' in cur)
