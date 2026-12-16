@@ -295,7 +295,7 @@ def main() -> int:
     checa("o evento capri_lugar chega na janela", "capri_lugar" in (RAIZ / "jarvis/ponte/protocolo.py").read_text()
           and "capriLugar" in (RAIZ / "jarvis/interface/ponte_qt.py").read_text())
     checa("com lugar pedido ela não passeia sozinha", "!trabalhando && !pedido && t > vontadeEm" in fonte_c)
-    checa("o mouse dela está ligado", "MOUSE_DELA_LIGADO = True" in (RAIZ / "jarvis/ajudante/cursor.py").read_text())
+    checa("o mouse dela está desligado (piscava e não digitava, 16/12)", "MOUSE_DELA_LIGADO = False" in (RAIZ / "jarvis/ajudante/cursor.py").read_text())
 
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
