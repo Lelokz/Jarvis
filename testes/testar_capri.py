@@ -282,6 +282,13 @@ def main() -> int:
     checa("Modo Voz: mudar configuração por comando é barrado", bool(_MUDA_CONFIG.search("gsettings set org.nemo.desktop desktop-layout 'false'")))
     checa("Modo Voz: só olhar configuração por comando passa", not _MUDA_CONFIG.search("gsettings get org.nemo.desktop desktop-layout"))
     checa("a regra nº 1 (tudo pela tela) está na Capri", "REGRA Nº 1 DELE" in fonte_p)
+    from jarvis.agente.agente import _PEDIU_COMANDO, _COFRE_NA_TELA
+    from jarvis.nucleo.atalhos import normalizar as _norm
+    checa("pedido normal não libera comando escondido", not _PEDIU_COMANDO.search(_norm("arruma minha área de trabalho")))
+    checa("'faz por comando' libera", bool(_PEDIU_COMANDO.search(_norm("faz isso por comando"))))
+    checa("'usa o terminal' libera", bool(_PEDIU_COMANDO.search(_norm("pode usar o terminal escondido"))))
+    checa("digitar a senha no terminal da tela passa", bool(_COFRE_NA_TELA.search(".venv/bin/python -m jarvis.cofre digitar pc --motivo x --enter")))
+    checa("sudo escondido pelo cofre não passa sem ele pedir", not _COFRE_NA_TELA.search(".venv/bin/python -m jarvis.cofre sudo --motivo x -- apt update"))
 
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)

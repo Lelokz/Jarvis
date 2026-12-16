@@ -300,6 +300,11 @@ _MUDA_CONFIG = re.compile(
     r"\bgsettings\s+(set|reset)\b|\bdconf\s+(write|reset|load)\b|\bgio\s+set\b|"
     r"\bxdg-(settings|mime)\s+(set|default)\b")
 
+# 16/12/2026 (regra do Léo pra Capri): no Modo Voz, comando escondido SÓ se ele pedir.
+# Fora isso ela abre o terminal NA TELA e digita lá (a senha vem do cofre, `digitar`).
+_PEDIU_COMANDO = re.compile(r"\b(comandos?|terminal|codigos?|scripts?|por dentro|escondid\w*)\b")
+_COFRE_NA_TELA = re.compile(r"jarvis[./]cofre\s+(digitar|guardar|lista)\b")
+
 _ABRE_COISA = re.compile(
     r"(^|[;&|(]\s*|\b(?:nohup|setsid|exec|env)\s+|/)"
     r"(xdg-open|gio\s+open|gtk-launch|brave(?:-browser)?|firefox|google-chrome|chromium(?:-browser)?|"
@@ -1327,6 +1332,16 @@ class Agente:
                 "permissionDecisionReason": "Modo Voz ligado: o Léo quer VER você fazer. Abra pela "
                                             "tela com tela_olhar/tela_fazer e o teu cursor (clique no ícone, "
                                             "na barra de endereço, pesquise), nunca por comando."}}
+        if (terminal and self.persona == "capri" and self.no_ajudante and self.lado == "pc"
+                and not _COFRE_NA_TELA.search(comando)
+                and not _PEDIU_COMANDO.search(normalizar(" ".join(self._falas)))):
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "Regra do Léo: no Modo Voz, comando escondido só se ELE pedir. "
+                                            "Faça pela tela com o teu cursor. Se precisar mesmo de comando, "
+                                            "abra o Terminal NA TELA (menu ou ctrl+alt+t), digite lá com "
+                                            "tela_fazer; senha: `cofre digitar pc --motivo ... --enter` com o "
+                                            "terminal em foco."}}
         if terminal and self.no_ajudante and self.lado == "pc" and _MUDA_CONFIG.search(comando):
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
