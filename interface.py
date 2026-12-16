@@ -128,6 +128,10 @@ def _medir_quadros(janela, app: QGuiApplication) -> None:
     relogio.start(1000)
 
 
+# O Modo Janela (a janela grande: chat, histórico, ajustes) na prateleira (15/12/2026).
+JANELA_NA_PRATELEIRA = True
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Jarvis — interface (Etapa 6).")
     p.add_argument("--socket", default="", help="padrão: $XDG_RUNTIME_DIR/jarvis.sock")
@@ -195,8 +199,10 @@ def main(argv: list[str] | None = None) -> int:
     engine.addImageProvider("atomo", atomo_icone.ProvedorDoAtomo())
     # Ligando com o PC, a janela não abre na cara: fica o ícone na bandeja.
     # Sem bandeja ela abre assim mesmo, senão não haveria porta de entrada.
+    # 15/12/2026 (Léo): o Modo Janela foi pra PRATELEIRA. O Modo Voz é o único: a janela
+    # grande não abre mais (nem pela bandeja). Pra voltar, JANELA_NA_PRATELEIRA = False.
     engine.rootContext().setContextProperty(
-        "comecarNaBandeja", bool(args.na_bandeja and Bandeja.disponivel()))
+        "comecarNaBandeja", bool((args.na_bandeja or (JANELA_NA_PRATELEIRA and modo_normal)) and Bandeja.disponivel()))
     engine.load(QUrl.fromLocalFile(str(QML / "Janela.qml")))
     if not engine.rootObjects():
         print("a janela não carregou", file=sys.stderr)
@@ -228,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
     pintar_janela()
 
     def mostrar():
+        if JANELA_NA_PRATELEIRA and modo_normal:
+            return
         janela.show()
         janela.raise_()
         janela.requestActivate()
@@ -242,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
 
     bandeja = None
     if modo_normal and Bandeja.disponivel():
-        bandeja = Bandeja(app)
+        bandeja = Bandeja(app, com_janela=not JANELA_NA_PRATELEIRA)
         bandeja.mostrarPedido.connect(mostrar)
         bandeja.alternarPedido.connect(alternar)
         bandeja.encerrarPedido.connect(app.quit)

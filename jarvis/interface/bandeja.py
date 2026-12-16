@@ -39,8 +39,9 @@ class Bandeja(QObject):
     alternarPedido = Signal()
     encerrarPedido = Signal()
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(self, parent: QObject | None = None, com_janela: bool = True) -> None:
         super().__init__(parent)
+        self._com_janela = com_janela
         self._icone = QSystemTrayIcon(self)
 
         menu = QMenu()
@@ -48,8 +49,9 @@ class Bandeja(QObject):
         mostrar.triggered.connect(self.mostrarPedido.emit)
         fechar = QAction("Fechar a interface", menu)
         fechar.triggered.connect(self.encerrarPedido.emit)
-        menu.addAction(mostrar)
-        menu.addSeparator()
+        if com_janela:      # 15/12/2026: o Modo Janela na prateleira = sem "Mostrar janela"
+            menu.addAction(mostrar)
+            menu.addSeparator()
         menu.addAction(fechar)
         # O menu tem que viver enquanto o ícone viver: solto, some no primeiro
         # passeio do coletor de lixo e o botão direito para de abrir.

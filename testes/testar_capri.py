@@ -242,6 +242,12 @@ def main() -> int:
     c7.persona = "jarvis"; c7.cfg = c6.cfg
     checa("com o Jarvis não muda nada", assistente.Ciclo._mas_capri(c7, b"x") is False)
 
+    print("-- 15/12: Modo Janela e modo code na prateleira (Modo Voz único) --")
+    checa("modo code não entra mais por voz", assistente.MODO_CODE_NA_PRATELEIRA is True)
+    fonte_i = (RAIZ / "interface.py").read_text()
+    checa("a janela grande não abre (nem pela bandeja)", "JANELA_NA_PRATELEIRA = True" in fonte_i
+          and "com_janela=not JANELA_NA_PRATELEIRA" in fonte_i)
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

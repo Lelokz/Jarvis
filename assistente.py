@@ -199,6 +199,9 @@ COMANDOS_DE_PARAR = {
 }
 
 
+# O modo code na prateleira (15/12/2026): "modo code" não entra mais. Pra voltar: False.
+MODO_CODE_NA_PRATELEIRA = True
+
 # Pausar SEM cancelar (Modo Ajudante, 12/11/2026): ela congela no passo e espera.
 # 14/11: o respiro entre duas falas no meio da tarefa, com o microfone aberto.
 ESCUTA_ENTRE_FALAS_S = 1.5
@@ -1211,7 +1214,8 @@ class Ciclo:
             return
 
         # 2b. O modo code: entrar, trocar de projeto, sair (do corpo, não do Claude).
-        cmd = comando_code(texto, getattr(self.agente, "code", None) is not None)
+        # 15/12/2026 (Léo): o modo code foi pra PRATELEIRA junto com o Modo Janela.
+        cmd = None if MODO_CODE_NA_PRATELEIRA else comando_code(texto, getattr(self.agente, "code", None) is not None)
         if cmd is not None and self._modo_code(cmd, texto, voz):
             return
         # 2b'. O modo foco: "modo foco por uma hora", "sai do modo foco".
