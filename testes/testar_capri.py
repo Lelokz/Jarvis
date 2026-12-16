@@ -295,7 +295,18 @@ def main() -> int:
     checa("o evento capri_lugar chega na janela", "capri_lugar" in (RAIZ / "jarvis/ponte/protocolo.py").read_text()
           and "capriLugar" in (RAIZ / "jarvis/interface/ponte_qt.py").read_text())
     checa("com lugar pedido ela não passeia sozinha", "!trabalhando && !pedido && t > vontadeEm" in fonte_c)
-    checa("o mouse dela está desligado (piscava e não digitava, 16/12)", "MOUSE_DELA_LIGADO = False" in (RAIZ / "jarvis/ajudante/cursor.py").read_text())
+    cur = (RAIZ / "jarvis/ajudante/cursor.py").read_text(); cof = (RAIZ / "jarvis/cofre.py").read_text()
+    checa("o mouse e o teclado só dela estão ligados", "MOUSE_DELA_LIGADO = True" in cur and "maos_dela.teclado_dela" in cur)
+    digita = cur[cur.index("    def digitar(self"):cur.index("    # ---- o clique EMPRESTADO")]
+    checa("digitar nunca troca o mapa do teclado (travava o Cinnamon ~1 s por acento)", "change_keyboard_mapping" not in digita)
+    checa("senha do cofre sai pelo cursor dela e nunca pelo copiar e colar", '"segredo": True' in cof and 'None if pedido.get("segredo") else colar' in cur)
+    checa("o cursor sobe pra frente no aviso do Linux, não só de tempo em tempo", "SubstructureNotifyMask" in cur)
+    from jarvis.ajudante import teclado
+    r = teclado.Receitas.__new__(teclado.Receitas)
+    r.tabela = {0xfe53: (49, 1), 0x61: (38, 0), 0xe7: (59, 128), 0x20: (65, 0), 0xff0d: (36, 0)}
+    checa("ã sai como til e depois a", r.de("ã") == [(49, 1), (38, 0)])
+    checa("ç sai pela tecla direta e ~ com espaço", r.de("ç") == [(59, 128)] and r.de("~") == [(49, 1), (65, 0)])
+    checa("emoji junto vira um pedaço só pra colar", teclado.pedacos("a🙂👍ã", r) == [("a", [(38, 0)]), ("🙂👍", None), ("ã", [(49, 1), (38, 0)])])
 
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)

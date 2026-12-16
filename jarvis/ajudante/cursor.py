@@ -46,7 +46,7 @@ from jarvis import canal
 from jarvis.ajudante import teclado
 
 SOCKET = canal.pasta() / "jarvis-cursor.sock"
-MOUSE_DELA_LIGADO = False   # 16/12 ~3h: DESLIGADO de novo (piscava com a setinha e não digitava no navegador)
+MOUSE_DELA_LIGADO = True    # 16/12 (versão perfeita): mouse e teclado só dela; JARVIS_MOUSE_DELA=0 volta ao emprestado
 COR_PADRAO = "#4da3ff"
 
 
@@ -116,18 +116,24 @@ CAPRI = "capri"
 CAPRI_ROSA, CAPRI_VERDE = "#ff1f55", "#00f866"
 
 
-def seta_colorida(cor: str) -> tuple[QPixmap, float, float]:
+FORMAS = {"seta": ("left_ptr",), "mao": ("hand2", "pointer", "hand1"), "texto": ("xterm", "text")}
+
+
+def seta_colorida(cor: str, forma: str = "seta") -> "tuple[QPixmap, float, float]":
     """A setinha na cor da persona: o preto vira degradê, o branco (borda) fica.
     `cor == "capri"`: degradê rosa-avermelhado e a borda vira verde."""
     tema = _tema_do_cursor()
     alvo = tamanho_do_cursor()
     achado = None
     for base in (Path.home() / ".icons", Path.home() / ".local/share/icons", Path("/usr/share/icons")):
-        arq = base / tema / "cursors" / "left_ptr"
-        if arq.exists():
-            achado = _ler_xcursor(arq.resolve(), alvo)
-            if achado:
-                break
+        for nome in FORMAS[forma]:
+            arq = base / tema / "cursors" / nome
+            if not achado and arq.exists():
+                achado = _ler_xcursor(arq.resolve(), alvo)
+        if achado:
+            break
+    if not achado and forma != "seta":
+        return seta_colorida(cor)            # o tema não tem essa forma: fica a seta
     if not achado:
         img, xh, yh = _seta_padrao()     # 96 px: encolhe pro tamanho do sistema
         k = alvo / 96
@@ -154,6 +160,31 @@ def seta_colorida(cor: str) -> tuple[QPixmap, float, float]:
             claro = (px.redF() + px.greenF() + px.blueF()) / 3
             img.setPixelColor(x, y, QColor.fromRgbF(*(g[i] + (borda[i] - g[i]) * claro for i in range(3)), px.alphaF()))
     return QPixmap.fromImage(img), float(xh), float(yh)
+
+
+def reconhecer(cursor: "tuple[int, int, int, int, bytes]") -> str:
+    """De que forma é este cursor (largura, altura, ponta, pontos)? Compara com os do tema dele."""
+    w, h, _hx, _hy, pontos = cursor
+    if not _MODELOS:
+        tema, alvo = _tema_do_cursor(), tamanho_do_cursor()
+        for forma, nomes in FORMAS.items():
+            for base in (Path.home() / ".icons", Path.home() / ".local/share/icons", Path("/usr/share/icons")):
+                arq = next((base / tema / "cursors" / n for n in nomes if (base / tema / "cursors" / n).exists()), None)
+                achado = _ler_xcursor(arq.resolve(), alvo) if arq else None
+                if achado:
+                    _MODELOS[forma] = achado[0]
+                    break
+    melhor, forma = 30.0, "seta"             # diferença média por ponto, de 0 a 255
+    for nome, img in _MODELOS.items():
+        m = img if (img.width(), img.height()) == (w, h) else img.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        b = bytes(m.constBits())
+        dif = sum(abs(x - y) for x, y in zip(b, pontos)) / max(1, len(pontos))
+        if dif < melhor:
+            melhor, forma = dif, nome
+    return forma
+
+
+_MODELOS: dict = {}
 
 
 # ---------------------------------------------------------------------------
@@ -241,6 +272,10 @@ class Maos:
                     self._toque(kc, mods)
             time.sleep(teclado.ritmo(trecho[-1], len(texto)))
 
+    # ---- o clique EMPRESTADO ----------------------------------------------------------
+    # O normal é o mouse só dela (mouse_dela.py). Este aqui fica pro que só obedece o ponteiro
+    # principal (painel, menu do Cinnamon, barra de título): o cursor dele some, o ponteiro vai
+    # até a setinha dela, clica e volta pro lugar, e o cursor reaparece.
     def esconder(self, sim: bool) -> None:
         try:
             raiz = self.d.screen().root
@@ -379,6 +414,7 @@ class Tela(QWidget):
                          | Qt.WindowTransparentForInput | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setCursor(Qt.BlankCursor)   # no instante em que aparece ela cobre o mouse: nada de seta dupla
         area = QRectF()
         for s in QGuiApplication.screens():
             area = area.united(QRectF(s.geometry()))
@@ -400,15 +436,25 @@ class Tela(QWidget):
     def cor(self, hexa: str) -> None:
         self.capri = hexa == CAPRI
         self.hexa = CAPRI_ROSA if self.capri else hexa
-        self.seta, self.hx, self.hy = seta_colorida(hexa)
         self.brilho = QColor(self.hexa)
-        # a sombra e o brilho da seta prontos (antes eram refeitos a cada quadro)
-        self.sombras = []
-        for cor_s in (QColor(0, 0, 0), QColor(self.hexa)):
-            sombra = QPixmap(self.seta.size()); sombra.fill(Qt.transparent)
-            q = QPainter(sombra); q.drawPixmap(0, 0, self.seta); q.setCompositionMode(QPainter.CompositionMode_SourceIn)
-            q.fillRect(sombra.rect(), cor_s); q.end()
-            self.sombras.append(sombra)
+        # cada forma (seta, mãozinha, texto) com a sombra e o brilho já prontos (antes eram
+        # refeitos a cada quadro)
+        self.formas = {}
+        for forma in FORMAS:
+            img, hx, hy = seta_colorida(hexa, forma)
+            sombras = []
+            for cor_s in (QColor(0, 0, 0), QColor(self.hexa)):
+                sombra = QPixmap(img.size()); sombra.fill(Qt.transparent)
+                q = QPainter(sombra); q.drawPixmap(0, 0, img); q.setCompositionMode(QPainter.CompositionMode_SourceIn)
+                q.fillRect(sombra.rect(), cor_s); q.end()
+                sombras.append(sombra)
+            self.formas[forma] = (img, hx, hy, sombras)
+        self.forma("seta")
+
+    def forma(self, qual: str) -> None:
+        """16/12: igual a um mouse normal, vira mãozinha em link e "I" em texto."""
+        self.seta, self.hx, self.hy, self.sombras = self.formas.get(qual) or self.formas["seta"]
+        self.parado_desde = time.monotonic()
         self.update()
 
     def ir(self, x: float, y: float, evento: threading.Event) -> None:
@@ -419,6 +465,8 @@ class Tela(QWidget):
         controle = QPointF((de.x() + para.x()) / 2 + (para.y() - de.y()) * 0.18,
                            (de.y() + para.y()) / 2 - (para.x() - de.x()) * 0.12)
         self.anim = (time.monotonic(), max(0.12, dur), de, para, controle, evento)
+        if dist > 3:
+            self.forma("seta")
         self._acordar()
 
     def onda(self, x: float, y: float) -> None:
@@ -571,10 +619,9 @@ def servir() -> int:
     frente.start()
     maos = Maos()
     from jarvis.ajudante.mouse_dela import MouseDela
-    # 16/12/2026: pronto e testado escondido, mas DESLIGADO até o teste ao vivo com o Léo
-    # (há relatos de área de trabalho travando ao criar o 2º mouse; nenhum do Cinnamon).
-    # Liga com JARVIS_MOUSE_DELA=1 (teste) ou trocando MOUSE_DELA_LIGADO.
-    dela = MouseDela.criar() if (MOUSE_DELA_LIGADO or os.environ.get("JARVIS_MOUSE_DELA") == "1") else None
+    # Sem ele (o X não deixou, ou JARVIS_MOUSE_DELA=0) fica o jeito antigo: o ponteiro
+    # principal emprestado e escondido.
+    dela = MouseDela.criar() if os.environ.get("JARVIS_MOUSE_DELA", "1" if MOUSE_DELA_LIGADO else "0") == "1" else None
     seguir = {"on": False, "maos": None}
     def ao_mover(x, y):
         if seguir["on"]:
@@ -588,6 +635,7 @@ def servir() -> int:
             dela.mover(x, y); ao_mover(x, y)
         tela.ao_mover = ao_mover_dela
         frente.ao_abrir = dela.janela_nova
+        dela.janela_nova(int(tela.winId()))
         maos_dela.teclado_dela = dela.apertar_tecla
         import atexit
         import signal as _sinal
@@ -610,6 +658,8 @@ def servir() -> int:
             tela.ir(*pedido["ir"], ev)
         elif "onda" in pedido:
             tela.onda(*pedido["onda"]); ev.set()
+        elif "forma" in pedido:
+            tela.forma(pedido["forma"]); ev.set()
         elif "copiar" in pedido:
             # guarda o que ele tinha copiado e põe o trecho (só emoji e símbolo sem tecla)
             from PySide6.QtCore import QMimeData
@@ -644,7 +694,7 @@ def servir() -> int:
             return False
         dela.mover(x, y)
         try:
-            tipo, janela = dela.embaixo(int(x), int(y))
+            tipo, janela = ("sistema", 0) if trazer and dela.sistema_pedindo() else dela.embaixo(int(x), int(y))
         except Exception as e:  # noqa: BLE001
             print(f"mouse dela: não vi o que tem em {x},{y} ({e})", flush=True)
             tipo, janela = "sistema", 0
@@ -661,6 +711,21 @@ def servir() -> int:
         if dela is None or not usando["dela"] or sistema or not dela.alvo_do_teclado():
             return maos
         return maos_dela
+
+    def vestir() -> None:
+        """Chegou: a setinha vira a forma certa (mãozinha, texto) pro que está embaixo dela."""
+        if dela is None:
+            return
+        try:
+            forma = "seta"
+            for espera in (0.04, 0.08):      # o programa leva um instante pra perceber o mouse
+                time.sleep(espera)
+                forma = next((f for f in map(reconhecer, dela.cursores_daqui()) if f != "seta"), "seta")
+                if forma != "seta":
+                    break
+            pedir_no_qt({"forma": forma})
+        except Exception as e:  # noqa: BLE001 - é só enfeite
+            print(f"mouse dela: forma ({e})", flush=True)
 
     def colar(trecho: str) -> None:
         """Cola um trecho que não tem tecla e devolve o que ele tinha copiado. Shift+Insert
@@ -679,14 +744,14 @@ def servir() -> int:
                     if "ping" in pedido:
                         pass
                     elif "ir" in pedido:
-                        pedir_no_qt({"ir": pedido["ir"]})
+                        pedir_no_qt({"ir": pedido["ir"]}); vestir()
                     elif "apontar" in pedido:
-                        pedir_no_qt({"ir": pedido["apontar"]}); pedir_no_qt({"onda": pedido["apontar"]})
+                        pedir_no_qt({"ir": pedido["apontar"]}); vestir(); pedir_no_qt({"onda": pedido["apontar"]})
                         time.sleep(0.45)
                     elif "clicar" in pedido:
                         x, y = pedido["clicar"]
                         pedir_no_qt({"ir": [x, y]})
-                        time.sleep(0.05)
+                        time.sleep(0.05); vestir()
                         pedir_no_qt({"onda": [x, y]})
                         if com_o_dela(x, y):
                             dela.clicar(int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
@@ -724,7 +789,8 @@ def servir() -> int:
                         pedir_no_qt({"onda": [x2, y2]})
                         time.sleep(0.2)
                     elif "digitar" in pedido:
-                        maos_do_teclado().digitar(str(pedido["digitar"]), colar)
+                        maos_do_teclado().digitar(str(pedido["digitar"]),
+                                                   None if pedido.get("segredo") else colar)   # senha nunca passa pelo copiar e colar
                     elif "tecla" in pedido:
                         maos_do_teclado(str(pedido["tecla"])).tecla(str(pedido["tecla"]))
                     elif "rolar" in pedido:

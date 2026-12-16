@@ -152,11 +152,21 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "digitar":
         senha = _segredo(a.nome).decode("utf-8")
         anotar(a.nome, "digitada no campo selecionado", a.motivo)
-        from jarvis.ajudante.cursor import Maos
-        maos = Maos()
-        maos.digitar(senha)
-        if a.enter:
-            maos.tecla("enter")
+        # 16/12: quem digita é o cursor dela, que sabe em que janela ELA clicou (o teclado dela
+        # é separado do dele: digitando por fora, a senha cairia na janela em que ele está).
+        from jarvis import ajudante
+        if ajudante.no_ar():
+            r = ajudante.pedir({"digitar": senha, "segredo": True})
+            if r.get("ok") and a.enter:
+                r = ajudante.pedir({"tecla": "enter"})
+            if not r.get("ok"):
+                raise SystemExit("Não deu pra digitar.")
+        else:
+            from jarvis.ajudante.cursor import Maos
+            maos = Maos()
+            maos.digitar(senha)
+            if a.enter:
+                maos.tecla("enter")
         print("Digitada.")
         return 0
     return 2
