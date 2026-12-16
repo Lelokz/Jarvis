@@ -14,7 +14,7 @@ import "capri"
 // - a janela mexe: ela vai junto; some (fechou/minimizou): ela CAI até a próxima
 //   borda ou o chão; a ativa muda: teleporta pra lá; tapada por outra: muda;
 // - o mouse dele chega perto: ela acena; agarrou: fica pendurada e esperneia;
-// - ele usando a tela (digitando/clicando): ela sai e fica só a barra; parado
+// - ele usando a tela (digitando/clicando): acordada ela FICA (15/12: a Capri não tem barra);
 //   de novo: volta; longe do PC (10 min sem nada): some;
 // - o cursor dela vai clicar (evento capri_mira): ela teleporta pra perto e aponta.
 // A janela é transparente pro clique; só a janelinha `pegador`, em cima da
@@ -212,7 +212,9 @@ Window {
         var a = janelaAtiva()
         if (a && a.cheia) return false                         // vídeo/jogo em tela cheia
         if (typeof sentidos !== "undefined" && sentidos.semNada > 600 && !acordada && !trabalhando) return false
-        if (trabalhando) return true
+        // 15/12/2026: ela não tem mais barra. Acordada (conversando/trabalhando) ela FICA de
+        // corpo mesmo com ele usando a tela (escolhe um canto longe do mouse dele).
+        if (trabalhando || acordada) return true
         return !usando
     }
     function atualizarUso() {

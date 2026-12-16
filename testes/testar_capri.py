@@ -261,6 +261,12 @@ def main() -> int:
           "print(senha" not in fonte_cf and "input=senha" in fonte_cf)
     checa("todo uso anota no diário", fonte_cf.count("anotar(") >= 4)
 
+    print("-- 15/12: a Capri não usa barra (só o corpo) --")
+    fonte_j = (RAIZ / "jarvis/interface/qml/Janela.qml").read_text()
+    checa("a barra nunca abre com a Capri", 'janela.persona !== "capri"' in fonte_j)
+    fonte_c = (RAIZ / "jarvis/interface/qml/CapriCompanheira.qml").read_text()
+    checa("acordada, ela fica de corpo mesmo com ele usando a tela", "if (trabalhando || acordada) return true" in fonte_c)
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

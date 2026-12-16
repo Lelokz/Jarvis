@@ -1463,7 +1463,8 @@ Window {
         visible: false
         // Modo Voz: a tela fica normal; tu chama, ela acorda e a barra abre. Dormiu, fecha.
         // A Capri de corpo inteiro na tela fala pelo balão dela: aí a barra fica fechada.
-        aberta: janela.modoAjudante && interno.estado !== "dormindo" && !capriComp.naTela
+        // 15/12/2026 (Léo): a Capri NÃO usa barra (Jarvis e Friday têm a barra; ela tem o corpo).
+        aberta: janela.modoAjudante && interno.estado !== "dormindo" && !capriComp.naTela && janela.persona !== "capri"
         capriPedido: janela.persona === "capri"
         estado: interno.estado
         nivelMic: interno.nivel
