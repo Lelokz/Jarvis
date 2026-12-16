@@ -663,9 +663,10 @@ def _ferramentas_da_tela(cor_do_cursor, falas_do_pedido=lambda: [], lado: str = 
     @tool("tela_fazer",
           "Faz várias ações na tela com o TEU cursor e devolve a foto do resultado. `acoes` é uma "
           "lista; cada item é UM destes: {\"clicar\":[x,y]} {\"clicar_duplo\":[x,y]} "
-          "{\"clicar_direito\":[x,y]} {\"arrastar\":[x1,y1,x2,y2]} (segura, leva e solta: mover ícone, janela, "
+          "{\"clicar_direito\":[x,y]} {\"clicar_meio\":[x,y]} (abre link em aba nova) {\"arrastar\":[x1,y1,x2,y2]} (segura, leva e solta: mover ícone, janela, "
           "arquivo, barra) {\"apontar\":[x,y]} (só mostra, sem clicar: pro 'me mostra') "
-          "{\"digitar\":\"texto\"} {\"tecla\":\"ctrl+s\"} {\"rolar\":3} (negativo = pra baixo) "
+          "{\"digitar\":\"texto\"} {\"tecla\":\"ctrl+s\"} {\"rolar\":3} (negativo = pra baixo; rola onde o teu "
+          "cursor está) {\"rolar_lado\":3} (negativo = pra direita) "
           "{\"esperar\":1}. Coordenadas da última tela_olhar. " + REGRAS_DA_TELA,
           {"acoes": list})
     async def _fazer(args):

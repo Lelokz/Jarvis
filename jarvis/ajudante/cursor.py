@@ -21,10 +21,10 @@ O canal é um socket unix (uma linha JSON por pedido, uma por resposta):
     {"cor": "#ff6fb5"}  {"esconder": true}  {"ping": true}
 Coordenadas: as da tela inteira, em pixels reais.
 
-16/12/2026: os cliques vão pelo MOUSE DELA (mouse_dela.py, um 2º mouse de verdade
-do X11), que anda junto com a setinha desenhada. O mouse do Léo ela nunca toca.
-(Se o X não deixar criar o mouse dela, volta o jeito antigo: o ponteiro dele pula
-pro lugar só no instante do clique.) As teclas ainda vão pelo XTest comum.
+16/12/2026: a setinha dela anda sozinha; o ponteiro principal só é usado no instante
+do clique e INVISÍVEL (o cursor dele some, clica onde ela está e volta) — assim todo
+programa trata como um clique normal. No arrasto o ponteiro escondido segue a setinha.
+(O 2º mouse de verdade, mouse_dela.py, ficou desligado: o Chromium ignora o clique dele.)
 """
 from __future__ import annotations
 
@@ -170,6 +170,10 @@ class Maos:
         from Xlib.ext import xtest
         self.X, self.XK, self.xtest = X, XK, xtest
         self.d = display.Display()
+        try:     # sem a apresentação da XFixes, o esconder o cursor trava a conexão (16/12)
+            self.d.xfixes_query_version()
+        except Exception:  # noqa: BLE001
+            pass
 
     def _kc(self, nome: str) -> int:
         nome = self.APELIDOS.get(nome.lower(), nome)
@@ -214,6 +218,50 @@ class Maos:
         for ch in texto:
             self._letra(ch)
             time.sleep(0.012)
+
+    # ---- 16/12/2026 (3ª versão): o clique dela em QUALQUER programa -------------------
+    # Um 2º mouse (MPX) não serve: Brave/VS Code/Discord (Chromium) ignoram o clique dele.
+    # Então o clique é do ponteiro principal, mas INVISÍVEL: o cursor dele some, o
+    # ponteiro vai até a setinha dela, clica e volta pro lugar dele, e o cursor reaparece.
+    # Pro programa é um clique normal (foco, menus, botão direito, duplo, meio, rodinha).
+    def esconder(self, sim: bool) -> None:
+        try:
+            raiz = self.d.screen().root
+            (raiz.xfixes_hide_cursor if sim else raiz.xfixes_show_cursor)()
+            self.d.sync()
+        except Exception:  # noqa: BLE001 - sem XFixes: só não esconde
+            pass
+
+    def _ir(self, x: float, y: float) -> None:
+        self.xtest.fake_input(self.d, self.X.MotionNotify, x=int(round(x)), y=int(round(y))); self.d.sync()
+
+    def emprestado(self, x: int, y: int, fazer) -> None:
+        """Esconde o cursor dele, põe o ponteiro em (x, y), faz, devolve e mostra."""
+        antes = self.onde()
+        self.esconder(True)
+        try:
+            self._ir(x, y); time.sleep(0.03)
+            fazer()
+            time.sleep(0.04)
+        finally:
+            self._ir(*antes)
+            self.esconder(False)
+
+    def apertar(self, botao: int, baixo: bool) -> None:
+        self.xtest.fake_input(self.d, self.X.ButtonPress if baixo else self.X.ButtonRelease, botao); self.d.sync()
+
+    def clique_invisivel(self, x: int, y: int, botao: int = 1, duplo: bool = False) -> None:
+        def fazer():
+            for _ in range(2 if duplo else 1):
+                self.apertar(botao, True); self.apertar(botao, False); time.sleep(0.05)
+        self.emprestado(x, y, fazer)
+
+    def rolar_em(self, x: int, y: int, vezes: int, lado: bool = False) -> None:
+        b = (6 if vezes > 0 else 7) if lado else (4 if vezes > 0 else 5)
+        def fazer():
+            for _ in range(abs(vezes)):
+                self.apertar(b, True); self.apertar(b, False); time.sleep(0.03)
+        self.emprestado(x, y, fazer)
 
     def onde(self) -> tuple[int, int]:
         p = self.d.screen().root.query_pointer()
@@ -275,7 +323,7 @@ class Tela(QWidget):
         self.cor(COR_PADRAO)
         self.pos = QPointF(area.center())
         self.anim = None                 # (ini, dur, de, para, controle, evento)
-        self.ao_mover = None             # 16/12: o mouse dela anda junto com a setinha
+        self.ao_mover = None             # 16/12: o ponteiro (escondido, no arrasto) anda junto com a setinha
         self.ergueu = 0.0                # 16/12: última vez que voltou pra frente de tudo
         self.ondas: list[tuple[float, QPointF]] = []
         self.aperto_ate = 0.0
@@ -461,6 +509,14 @@ def servir() -> int:
     # (há relatos de área de trabalho travando ao criar o 2º mouse; nenhum do Cinnamon).
     # Liga com JARVIS_MOUSE_DELA=1 (teste) ou trocando MOUSE_DELA_LIGADO.
     dela = MouseDela.criar() if (MOUSE_DELA_LIGADO or os.environ.get("JARVIS_MOUSE_DELA") == "1") else None
+    seguir = {"on": False, "maos": None}
+    def ao_mover(x, y):
+        if seguir["on"]:
+            if seguir["maos"] is None:
+                seguir["maos"] = Maos()          # conexão X só da thread do Qt
+            seguir["maos"]._ir(x, y)
+    if dela is None:
+        tela.ao_mover = ao_mover
     if dela is not None:
         tela.ao_mover = dela.mover
         import atexit
@@ -511,9 +567,10 @@ def servir() -> int:
                         pedir_no_qt({"onda": [x, y]})
                         if dela is not None:
                             dela.mover(x, y)
+                            dela.ativar_em(x, y)
                             dela.clicar(int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
                         else:
-                            maos.clicar(x, y, int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
+                            maos.clique_invisivel(x, y, int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
                         time.sleep(0.2)
                     elif "arrastar" in pedido:
                         x1, y1, x2, y2 = pedido["arrastar"]
@@ -521,14 +578,28 @@ def servir() -> int:
                         pedir_no_qt({"onda": [x1, y1]})
                         if dela is not None:
                             # segura, a setinha anda (e o mouse dela junto, arrastando de verdade), solta
-                            dela.mover(x1, y1); time.sleep(0.08)
+                            dela.mover(x1, y1); dela.ativar_em(x1, y1); time.sleep(0.08)
                             dela.botao(1, True); time.sleep(0.15)
                             pedir_no_qt({"ir": [x2, y2]}, espera=8.0)
                             dela.mover(x2, y2); time.sleep(0.15)
                             dela.botao(1, False)
                         else:
-                            threading.Thread(target=pedir_no_qt, args=({"ir": [x2, y2]},), daemon=True).start()
-                            maos.arrastar(x1, y1, x2, y2)
+                            # o ponteiro some, segura em (x1,y1) e SEGUE a setinha (mesma velocidade) até soltar
+                            antes = maos.onde()
+                            maos.esconder(True)
+                            try:
+                                maos._ir(x1, y1); time.sleep(0.05)
+                                maos.apertar(1, True); time.sleep(0.12)
+                                seguir["on"] = True
+                                pedir_no_qt({"ir": [x2, y2]}, espera=8.0)
+                                seguir["on"] = False
+                                time.sleep(0.03)
+                                maos._ir(x2, y2); time.sleep(0.12)
+                                maos.apertar(1, False); time.sleep(0.05)
+                            finally:
+                                seguir["on"] = False
+                                maos._ir(*antes)
+                                maos.esconder(False)
                         pedir_no_qt({"onda": [x2, y2]})
                         time.sleep(0.2)
                     elif "digitar" in pedido:
@@ -536,7 +607,12 @@ def servir() -> int:
                     elif "tecla" in pedido:
                         maos.tecla(str(pedido["tecla"]))
                     elif "rolar" in pedido:
-                        (dela or maos).rolar(int(pedido["rolar"]))
+                        if dela is not None:
+                            dela.rolar(int(pedido["rolar"]), bool(pedido.get("lado")))
+                        else:
+                            # rola onde a SETINHA DELA está (antes rolava onde o mouse dele estava)
+                            px, py = tela.pos.x() + tela.origem.x(), tela.pos.y() + tela.origem.y()
+                            maos.rolar_em(int(px), int(py), int(pedido["rolar"]), bool(pedido.get("lado")))
                     else:
                         pedir_no_qt(pedido)
                     f.write(b'{"ok": true}\n')

@@ -111,8 +111,8 @@ def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
         if PAUSA.is_set() and lado == "pc":       # "pausa": para aqui (13/11; antes ficava esperando e travava a tarefa)
             feito.append("O Léo disse 'peraí' aqui: o resto não foi feito. Pare e fique quieta; a próxima fala dele manda.")
             break
-        if "clicar" in a or "clicar_duplo" in a or "clicar_direito" in a or "apontar" in a:
-            chave = next(k for k in ("clicar", "clicar_duplo", "clicar_direito", "apontar") if k in a)
+        if "clicar" in a or "clicar_duplo" in a or "clicar_direito" in a or "clicar_meio" in a or "apontar" in a:
+            chave = next(k for k in ("clicar", "clicar_duplo", "clicar_direito", "clicar_meio", "apontar") if k in a)
             x, y = (round(v * escala) for v in a[chave])
             if AO_MIRAR is not None and lado == "pc":
                 try:
@@ -122,7 +122,8 @@ def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
             if chave == "apontar":
                 r = pedir({"apontar": [x, y]})
             else:
-                r = pedir({"clicar": [x, y], "duplo": chave == "clicar_duplo", "botao": 3 if chave == "clicar_direito" else 1})
+                r = pedir({"clicar": [x, y], "duplo": chave == "clicar_duplo",
+                           "botao": 3 if chave == "clicar_direito" else 2 if chave == "clicar_meio" else 1})
         elif "arrastar" in a:
             x1, y1, x2, y2 = (round(v * escala) for v in a["arrastar"])
             if AO_MIRAR is not None and lado == "pc":
@@ -137,6 +138,8 @@ def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
             r = pedir({"tecla": str(a["tecla"])})
         elif "rolar" in a:
             r = pedir({"rolar": int(a["rolar"])})
+        elif "rolar_lado" in a:
+            r = pedir({"rolar": int(a["rolar_lado"]), "lado": True})
         elif "esperar" in a:
             time.sleep(min(3.0, float(a["esperar"])))
             r = {"ok": True}
