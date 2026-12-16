@@ -105,6 +105,31 @@ def foto() -> tuple[bytes, float]:
     return bytes(buf.data()), escala
 
 
+def esperar_ate(hora: str, lado: str = "pc") -> dict:
+    """Segura até dar a hora do relógio (16/12/2026, tarefa marcada pras 4:04 em ponto). A
+    ação seguinte sai um instante DEPOIS de virar, nunca antes."""
+    import datetime as dt
+    import re
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*", hora)
+    if not m or int(m[1]) > 23 or int(m[2]) > 59 or int(m[3] or 0) > 59:
+        return {"ok": False, "erro": "esperar_ate é HH:MM ou HH:MM:SS"}
+    agora = dt.datetime.now()
+    alvo = agora.replace(hour=int(m[1]), minute=int(m[2]), second=int(m[3] or 0), microsecond=0)
+    if (alvo - agora).total_seconds() < -12 * 3600:      # 23:59 esperando 00:01
+        alvo += dt.timedelta(days=1)
+    elif (alvo - agora).total_seconds() > 12 * 3600:
+        alvo -= dt.timedelta(days=1)
+    falta = (alvo - agora).total_seconds()
+    if falta > 600:
+        return {"ok": False, "erro": f"faltam {falta / 60:.0f} min: só espero até 10 min (pra mais longe, use agendar)"}
+    while (falta := (alvo - dt.datetime.now()).total_seconds() + 0.4) > 0:
+        if PAUSA.is_set() and lado == "pc":
+            return {"ok": False, "erro": "o Léo disse 'peraí' na espera: pare aqui"}
+        usei(lado)
+        time.sleep(min(0.2, falta))
+    return {"ok": True}
+
+
 def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
     """Várias ações seguidas, com as coordenadas da FOTO. Devolve um resumo do que fez.
     A PAUSA (❚❚, peraí) é da NOVA do PC; a do celular segue (14/11)."""
@@ -142,6 +167,8 @@ def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
             r = pedir({"rolar": int(a["rolar"])})
         elif "rolar_lado" in a:
             r = pedir({"rolar": int(a["rolar_lado"]), "lado": True})
+        elif "esperar_ate" in a:
+            r = esperar_ate(str(a["esperar_ate"]), lado)
         elif "esperar" in a:
             time.sleep(min(3.0, float(a["esperar"])))
             r = {"ok": True}
@@ -150,7 +177,10 @@ def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
         feito.append(f"{json.dumps(a, ensure_ascii=False)} -> {'ok' if r.get('ok') else r.get('erro')}")
         if not r.get("ok"):
             break
-        time.sleep(0.25)
+        if "esperar_ate" not in a:       # depois da espera, a ação sai na hora
+            time.sleep(0.25)
+        else:
+            feito[-1] += f" (agora {time.strftime('%H:%M:%S')})"
     return feito
 
 

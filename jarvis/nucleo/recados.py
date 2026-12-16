@@ -51,6 +51,8 @@ COMO_USAR = como_usar()
 # hora (a NOVA desligada na hora: toca quando ligar, se ainda der).
 _REPETE = re.compile(r"^\s*[-*]?\s*(?:todo dia|todos os dias|toda|todo)\s*(?P<dias>(?:(?:dom|seg|ter|qua|qui|sex|sab|sáb)\w*[\s,e]*)*)"
                      r"\s*(?P<h>\d{1,2}):(?P<m>\d{2})\s*[|—-]\s*(?P<texto>.+?)\s*$", re.IGNORECASE)
+# Tarefa com hora marcada (16/12/2026, jarvis/nucleo/tarefas.py): mesma linha, com a marca.
+_TAREFA = re.compile(r"^(?:\((\w+)\)\s*)?\[tarefa(?:,\s*com voz)?\]\s*", re.IGNORECASE)
 _DIAS = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"]   # datetime.weekday()
 _NOMES = {"seg": "segunda", "ter": "terça", "qua": "quarta", "qui": "quinta", "sex": "sexta", "sab": "sábado", "dom": "domingo"}
 TOLERANCIA = dt.timedelta(hours=2)
@@ -117,7 +119,7 @@ def vencidos(arquivo: Path, agora: dt.datetime | None = None) -> list[str]:
         saida, ficam = [], []
         for linha in linhas:
             m = _LINHA.match(linha)
-            if m:
+            if m and not _TAREFA.search(m[4]):      # a tarefa marcada é do tarefas.py
                 try:
                     quando = dt.datetime.fromisoformat(f"{m[1]} {int(m[2]):02d}:{m[3]}")
                 except ValueError:
@@ -137,7 +139,7 @@ def vencidos(arquivo: Path, agora: dt.datetime | None = None) -> list[str]:
         mudou = False
         for linha in ficam:
             r = _repete(linha)
-            if r is None:
+            if r is None or _TAREFA.search(r[3]):
                 continue
             dias, h, mi, texto = r
             vez = _ultima_vez(dias, h, mi, agora)
@@ -174,6 +176,11 @@ def listar(arquivo: Path, agora: dt.datetime | None = None) -> list[dict]:
             dias, h, mi, texto = r
             saida.append({"id": _id(linha), "texto": texto, "quando": _proxima_vez(dias, h, mi, agora).timestamp(),
                           "repete": _nome_da_repeticao(dias)})
+    for r in saida:         # a tela mostra o pedido limpo, sem as marcas
+        m = _TAREFA.match(r["texto"])
+        r["tipo"], r["quem"] = ("tarefa", m[1] or "") if m else ("recado", "")
+        if m:
+            r["texto"] = r["texto"][m.end():]
     return sorted(saida, key=lambda x: x["quando"])
 
 

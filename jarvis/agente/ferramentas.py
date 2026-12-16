@@ -285,6 +285,8 @@ def criar_servidor(mostrar: Callable[[str, str], None], whatsapp,
         ferramentas.append(_trocar_modo)
     if palco is not None:
         ferramentas.append(_ferramenta_palco(palco))
+    if casa is not None:
+        ferramentas += _ferramentas_de_agendar(casa, persona)
     if capri_lugar is not None and lado == "pc":
         ferramentas.append(_ferramenta_capri_lugar(capri_lugar, persona))
     if casa is not None:
@@ -587,6 +589,40 @@ def _ferramentas_da_pasta(whatsapp) -> list:
     return [_pasta, _pedido] + ([_quem_e] if getattr(whatsapp, "nova", None) is not None else [])
 
 
+def _ferramentas_de_agendar(casa: Path, persona) -> list:
+    """Hora marcada pra QUALQUER pedido (16/12/2026): jarvis/nucleo/tarefas.py."""
+    from jarvis.nucleo import recados, tarefas
+    arquivo, feitas = casa / recados.NOME, casa / "tarefas-feitas.json"
+
+    @tool("agendar",
+          "Marca algo pra VOCÊ FAZER sozinha numa hora (ou repetindo), sem ele te chamar: qualquer coisa que ele pediria "
+          "na hora. Você acorda uns minutos antes, o PC desbloqueia, você prepara, faz na hora exata, e depois conta. "
+          "`quando`: \"AAAA-MM-DD HH:MM\" (ou só \"HH:MM\" = a próxima vez que der essa hora). `tarefa`: o pedido DELE, "
+          "curto, no jeito que ele falou, mais o que vocês combinaram (quem, onde, o texto). Sem passo a passo e sem a "
+          "hora: na hora você sabe como fazer, e é isso que ele lê na tela Agendados. "
+          "`repetir`: \"\" | \"todo dia\" | \"seg qua sex\". `com_voz`: false = calada (o normal, mesmo de dia); true só se ele "
+          "quer te OUVIR na hora.",
+          {"quando": str, "tarefa": str, "repetir": str, "com_voz": bool})
+    async def _agendar(args):
+        try:
+            return _texto(tarefas.agendar(arquivo, str(args.get("quando") or ""), str(args.get("tarefa") or ""), persona(),
+                                          str(args.get("repetir") or ""), args.get("com_voz") in (True, "true", "True")))
+        except ValueError as e:
+            return _texto(f"Não marquei: {e}.", True)
+
+    @tool("agendados", "O que está marcado (tarefas e recados, com o id e a hora) e as últimas tarefas que você fez sozinha.", {})
+    async def _agendados(_args):
+        return _texto(tarefas.ver(arquivo, feitas))
+
+    @tool("desmarcar", "Tira uma tarefa ou recado marcado, pelo id (da agendados). Pra mudar a hora: desmarcar e agendar de novo.",
+          {"id": str})
+    async def _desmarcar(args):
+        ok = recados.apagar(arquivo, str(args.get("id") or "").strip())
+        return _texto("Desmarcado." if ok else "Não achei esse id.", not ok)
+
+    return [_agendar, _agendados, _desmarcar]
+
+
 def _ferramentas_de_lembrar(casa: Path, sessao_atual) -> list:
     """Lembrar das conversas antigas (14/11/2026): "lembra daquilo?" sem ele ter pedido pra anotar."""
     import asyncio
@@ -667,7 +703,8 @@ def _ferramentas_da_tela(cor_do_cursor, falas_do_pedido=lambda: [], lado: str = 
           "arquivo, barra) {\"apontar\":[x,y]} (só mostra, sem clicar: pro 'me mostra') "
           "{\"digitar\":\"texto\"} {\"tecla\":\"ctrl+s\"} {\"rolar\":3} (negativo = pra baixo; rola onde o teu "
           "cursor está) {\"rolar_lado\":3} (negativo = pra direita) "
-          "{\"esperar\":1}. Coordenadas da última tela_olhar. " + REGRAS_DA_TELA,
+          "{\"esperar\":1} {\"esperar_ate\":\"04:04\"} (segura até dar essa hora no relógio, até 10 min; a "
+          "ação seguinte da mesma lista sai na hora exata). Coordenadas da última tela_olhar. " + REGRAS_DA_TELA,
           {"acoes": list})
     async def _fazer(args):
         import asyncio

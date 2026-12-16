@@ -47,7 +47,7 @@ from jarvis.agente.avisos import AvisosWhatsApp
 from jarvis.agente import projetos
 from jarvis.agente.reflexos import comando_code, comando_code_extra, comando_foco, reflexo
 from jarvis.cronometro import Tempos
-from jarvis.nucleo import memoria_viva, recados, relogio
+from jarvis.nucleo import memoria_viva, recados, relogio, tarefas
 from jarvis.nucleo.atalhos import normalizar
 from jarvis.nucleo.whatsapp import WhatsApp
 from jarvis.quem_fala import QuemFala, Voz
@@ -440,6 +440,28 @@ class Ciclo:
         self._desde = agora
 
     @property
+    def dormindo(self) -> bool:
+        return self.estado is Estado.DORMINDO
+
+    @property
+    def calada(self) -> bool:
+        """Fazendo uma tarefa com hora marcada sem ele por perto (16/12/2026): nenhum som."""
+        t = getattr(self, "tarefas", None)
+        return t is not None and t.calada
+
+    def fazer_tarefa(self, persona: str, tarefa: str, instrucoes: str, resumo: str) -> None:
+        """Chegou a hora de uma tarefa marcada (jarvis/nucleo/tarefas.py). Dormindo, ela faz
+        dormindo: o microfone só escuta o "hey ...", pra TV ou conversa no quarto não virar ordem."""
+        self._corpo = None
+        self.trocar_persona(persona)
+        self._acordou_capri = False
+        self.emissor.emitir("voce_disse", texto=resumo, origem="recado")
+        self._mudar_estado("pensando")
+        # O pedido dele vai como ele falou (as travas leem as falas); o como fazer é contexto.
+        self._contexto = instrucoes
+        self._ir_pro_claude(tarefa, "hora marcada", None, None, None)
+
+    @property
     def persona_cfg(self) -> config.Persona:
         """As frases fixas da persona ativa ("Pois não?" ou "Oi, chefinho!")."""
         if self.persona == "friday" and self.cfg.persona_friday is not None:
@@ -464,6 +486,8 @@ class Ciclo:
             self.emitir_cerebro()
 
     def acordar(self, score: float) -> None:
+        if getattr(self, "tarefas", None) is not None:
+            self.tarefas.ele_chegou()
         self._corpo = None  # chamaram aqui no PC: a voz volta para a caixa de som
         # Qual palavra acordou: "hey Friday" chama a Friday; "hey Capri", a Capri;
         # "hey Jarvis", ele. (A Capri é só do Léo: voz de outra pessoa desfaz no pedido.)
@@ -710,7 +734,7 @@ class Ciclo:
         if self._corpo is not None:
             return self._falar_no_corpo(texto, acao=acao, perguntando=perguntando, extra=extra,
                                         mostrar=mostrar, so_voz=so_voz)
-        if self.gravando:
+        if self.gravando or self.calada:
             self.emissor.emitir("jarvis_disse", texto=mostrar, acao=acao, perguntando=perguntando, **extra)
             return tts.TemposDaFala(primeiro_audio_s=0.0, sintese_total_s=0.0,
                                     reproducao_s=0.0, duracao_audio_s=0.0)
@@ -785,7 +809,7 @@ class Ciclo:
         return self._locutor is not None
 
     def _com_voz(self) -> bool:
-        return not (self._corpo is not None and self._mudo)
+        return not (self._corpo is not None and self._mudo) and not self.calada
 
     def _escrever(self, bloco: int, delta: str) -> None:
         """O texto enquanto ele escreve. Com voz, fica segurado e aparece frase
@@ -1173,10 +1197,16 @@ class Ciclo:
         # chega ao Claude. Digitado (voz None) vale como ele.
         if voz is not None and voz.quem != "leo":
             from jarvis.nucleo import tela
-            if tela.bloqueada():
+            # A tarefa marcada desbloqueou sozinha: pra outra voz, continua bloqueada.
+            t = getattr(self, "tarefas", None)
+            if tela.bloqueada() or (t is not None and t.bloquear_no_fim):
+                if t is not None:
+                    t.volta_a_calar()
                 self.registrador.registrar_estado("tela_bloqueada_outra_voz", texto=texto, quem=voz.quem)
                 self.dormir("tela bloqueada: só o dono")
                 return
+        if getattr(self, "tarefas", None) is not None and origem in ("voz", "texto"):
+            self.tarefas.ele_chegou(certeza=True)
         self._mudar_estado("pensando")
         self.emissor.emitir("voce_disse", texto=texto, origem=origem)
         # A Capri (14/12/2026): chamada pelo nome, e SÓ pelo Léo. A voz de outra pessoa
@@ -1326,7 +1356,10 @@ class Ciclo:
         contexto = self._tirar_contexto()
         if origem in ("voz", "texto"):
             nota = self._nota_das_copias()
-            contexto = "\n".join(p for p in (contexto, nota) if p)
+            feitas = ""
+            if getattr(self, "tarefas", None) is not None and not self.agente.ocupado:
+                feitas = tarefas.por_contar(self.tarefas.feitas)
+            contexto = "\n".join(p for p in (contexto, nota, feitas) if p)
         if origem in ("voz", "texto") and self._primeira_da_manha():
             nota = ("[Primeira conversa do dia no PC, de manhã: junto com o que ele "
                     "pediu, dê o briefing do \"Bom dia\" (CLAUDE.md da casa), curto.]")
@@ -1416,6 +1449,10 @@ class Ciclo:
             self.registrador.registrar_estado("fala_no_meio_da_tarefa", fala=s.texto)
             self._falar(s.texto if s.resto is None else s.resto, mostrar=s.texto)
             self._mudar_estado("pensando")
+        elif s.tipo == "perguntar" and self.calada:
+            # Ninguém pra responder: decide ou para.
+            self.registrador.registrar_estado("pergunta_sem_ele", texto=s.texto[:300])
+            self.agente.responder(s, tarefas.SEM_ELE)
         elif s.tipo == "perguntar":
             self._acordar_se_dormindo()
             fala = _pergunta_falada(s.texto, s.opcoes)
@@ -1432,7 +1469,19 @@ class Ciclo:
             if pedido is not None:
                 self.registrador.registrar_estado("pediu_desbloqueio", id=pedido["id"])
                 self.emissor.emitir("desbloqueio", id=pedido["id"], expira_em=pedido["expira_em"])
+        elif s.tipo == "fim" and self.calada:
+            # A tarefa marcada acabou sem ele por perto: nada falado; ela conta quando ele chamar.
+            self._pedido = None
+            self.agente.bloquear_ao_terminar = self.agente.dormir_ao_terminar = False
+            self.registrador.registrar_estado("resposta", fala=s.texto, interrompido=s.interrompido)
+            self.emissor.emitir("jarvis_disse", texto=s.texto or "Feito.", acao="tarefa:marcada", perguntando=False)
+            self._fim_da_escrita()
+            self.tarefas.terminou(s.texto, s.interrompido)
+            self.atualizar_aviso()
+            self.dormir("tarefa marcada pronta")
         elif s.tipo == "fim":
+            if getattr(self, "tarefas", None) is not None:
+                self.tarefas.terminou(s.texto, s.interrompido)    # era com ele por perto: fala normal
             self._fim(s)
             if getattr(self, "_rotina_do_recado", None):
                 threading.Thread(target=self._avisar_rotina_feita, args=(s.texto, s.interrompido),
@@ -1646,7 +1695,7 @@ class Ciclo:
         """O Claude terminou ou perguntou com o Jarvis dormindo (o Léo disse
         "dorme aí" no meio da tarefa): acorda sem saudação para dizer. Na
         conversa pelo celular, não: a resposta vai para lá."""
-        if self.estado is Estado.DORMINDO and self._corpo is None:
+        if self.estado is Estado.DORMINDO and self._corpo is None and not self.calada:
             self._acordar_por_texto()
 
     def _fala_de_limite(self, volta_em: float | None) -> str:
@@ -1700,6 +1749,9 @@ class Ciclo:
 
     def longe(self) -> bool:
         """Ele está longe do PC: a tela bloqueada (olhado no máximo a cada 20 s)."""
+        t = getattr(self, "tarefas", None)
+        if t is not None and t.bloquear_no_fim:
+            return True          # quem desbloqueou foi a tarefa marcada, não ele
         agora = time.monotonic()
         visto = getattr(self, "_longe_visto", (-1e9, False))
         if agora - visto[0] > 20:
@@ -2047,7 +2099,7 @@ class Ciclo:
         """O alerta do Monitor do Sistema (jarvis/monitor/alerta.py): uma frase
         pronta, falada direto, sem passar pelo Claude. False = agora não dá
         (pergunta no ar ou resposta sendo falada): quem chamou tenta de novo."""
-        if self._pergunta is not None or self._locutor is not None:
+        if self._pergunta is not None or self._locutor is not None or self.calada:
             return False
         self.registrador.registrar_estado("alerta_do_monitor", fala=fala)
         corpo, self._corpo = self._corpo, None   # sempre na caixa de som do PC, como o WhatsApp
@@ -2172,7 +2224,7 @@ class Ciclo:
         if pedido.tipo == "novo_agendado":
             # O campo "Novo: o quê e quando…" da tela Agendados (etapa 5): vira um
             # pedido, e ela anota no jeito dela (uma vez ou repetindo).
-            self._responder(f"[Pela tela Agendados] Agenda isso nos teus recados (uma vez ou repetindo, "
+            self._responder(f"[Pela tela Agendados] Deixa isso marcado (uma vez ou repetindo, "
                             f"conforme o pedido) e confirma em uma frase: {pedido.valor}", origem="texto")
             return
         if pedido.tipo == "foco":
@@ -2770,6 +2822,7 @@ def conversar(cfg: config.Config) -> int:
                 ciclo.pediu_pausar = ponte.consumir_pausar
                 ciclo.quem_conectado = ponte.quem_conectado
             ciclo.som_ativo = usar_som
+            ciclo.tarefas = tarefas.Executor(ciclo, agente.casa)
             ciclo.emitir_cerebro()
             ciclo.emitir_som()
             ciclo.emitir_ajustes()
@@ -2937,7 +2990,7 @@ def conversar(cfg: config.Config) -> int:
                         else:
                             ciclo.investigacao_pronta(r)
                     # O relógio interno: recados que ele deixou para si mesmo.
-                    if not ciclo.em_foco():   # no modo foco, os recados esperam
+                    if not ciclo.em_foco() and not ciclo.calada:   # no modo foco (ou numa tarefa calada), esperam
                         for recado in recados.vencidos(agente.casa / recados.NOME):
                             ciclo.proativo("Lembrete", recado)
                             ciclo.do_recado(recado)
@@ -2954,8 +3007,10 @@ def conversar(cfg: config.Config) -> int:
                         alertas.extend(do_canal)
                     except Exception as e:  # noqa: BLE001 - o canal nunca derruba o Jarvis
                         print(f"  canal: {e}", flush=True)
+                # As tarefas com hora marcada (16/12/2026): olha todo segundo; ela acorda antes.
+                ciclo.tarefas.passo()
                 # Nunca no meio de você falando: espera a frase acabar.
-                if time.monotonic() >= proximo_whats and not ciclo.vad.falando:
+                if time.monotonic() >= proximo_whats and not ciclo.vad.falando and not ciclo.calada:
                     ciclo.anunciar_whatsapp()
                     proximo_whats = time.monotonic() + cfg.whatsapp.intervalo_s
                 resumo = ciclo.definir_jogo(vigia.jogo)

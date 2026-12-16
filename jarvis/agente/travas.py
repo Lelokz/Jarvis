@@ -17,6 +17,7 @@ amigos do Léo, nunca ele.
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -92,6 +93,8 @@ def precisa_do_leo(ferramenta: str, entrada: dict, memoria: Path) -> str | None:
         # Recado para ele mesmo ("me lembra daqui a 10 min") qualquer um pode
         # deixar: fica num arquivo dele, ao lado da memória.
         if caminho and Path(caminho).expanduser().resolve() == (memoria.parent / "recados.md").resolve():
+            if re.search(r"\[tarefa", json.dumps(entrada, ensure_ascii=False), re.I):
+                return "marcar tarefa com hora"
             return None
         if caminho and Path(caminho).expanduser().resolve() == memoria.resolve():
             return None if _so_acrescenta(ferramenta, entrada, memoria) else \
@@ -105,6 +108,8 @@ def precisa_do_leo(ferramenta: str, entrada: dict, memoria: Path) -> str | None:
         return None
     if ferramenta.startswith("mcp__"):
         acao = ferramenta.rsplit("__", 1)[-1].lower()
+        if acao in ("agendar", "desmarcar"):     # 16/12/2026: na hora ela faz com a ordem DELE
+            return "mexer no que está marcado pra uma hora"
         if acao == "bloquear_pc":
             return "bloquear o PC"
         if acao == "pedir_desbloqueio":
