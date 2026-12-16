@@ -209,6 +209,39 @@ def main() -> int:
     for t in ("Mas Capri...", "Mascapi", "Must copy.", "Mas, Capri, para", "a Capri", "Capri", "essa é Capri"):
         checa(f"não acorda com {t!r}", not R.search(t))
 
+    print("-- 15/12: 'Mas, Capri' no meio da tarefa: pausa tudo e escuta --")
+    import os as _os
+    from jarvis import ajudante as _aj2, som as _som
+    _os.environ["PULSE_SOURCE"] = _som.SEM_ECO
+    feitos = []
+    c6 = assistente.Ciclo.__new__(assistente.Ciclo)
+    c6.cfg = types.SimpleNamespace(capri=types.SimpleNamespace(ligada=True, modelo_wake="hey_capri"))
+    c6.persona, c6._corpo = "capri", None
+    c6.agente = types.SimpleNamespace(ocupado=True, interromper=lambda: feitos.append("interrompeu"))
+    loc = types.SimpleNamespace(cancelado=False)
+    loc.cancelar = lambda: (feitos.append("calou"), setattr(loc, "cancelado", True))
+    c6._locutor = loc
+    disparos = iter([(False, None), (True, None)])
+    c6.ww = types.SimpleNamespace(processar=lambda b: next(disparos), ultimo_rotulo="hey_capri",
+                                  reiniciar=lambda: None)
+    c6.vad = types.SimpleNamespace(reiniciar=lambda: None, processar=lambda b: feitos.append("vad") or None)
+    c6.registrador = types.SimpleNamespace(registrar_estado=lambda *a, **k: None)
+    c6.emissor = types.SimpleNamespace(emitir=lambda *a, **k: None)
+    c6._descartar_falas = lambda: feitos.append("descartou")
+    c6._renovar = lambda r: feitos.append("escutando")
+    _aj2.PAUSA.clear()
+    assistente.Ciclo._acordado(c6, b"x")
+    checa("falando, sem 'Capri': o eco dela não vira fala (VAD fora)", "vad" not in feitos, feitos)
+    assistente.Ciclo._acordado(c6, b"x")
+    checa("'Mas, Capri': cala a voz", "calou" in feitos, feitos)
+    checa("  pausa o cursor", _aj2.PAUSA.is_set())
+    checa("  solta a tarefa", "interrompeu" in feitos)
+    checa("  e fica escutando, calada (não conta onde parou)", "escutando" in feitos and c6._contar_parada is None)
+    _aj2.PAUSA.clear()
+    c7 = assistente.Ciclo.__new__(assistente.Ciclo)
+    c7.persona = "jarvis"; c7.cfg = c6.cfg
+    checa("com o Jarvis não muda nada", assistente.Ciclo._mas_capri(c7, b"x") is False)
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

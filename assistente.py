@@ -26,6 +26,7 @@ import datetime as dt
 import json
 import math
 import queue
+import os
 import re
 import signal
 import subprocess
@@ -819,7 +820,7 @@ class Ciclo:
             if self._primeira_frase is None:
                 self._primeira_frase = time.monotonic()
             self._locutor_corpo = self._corpo
-            if self._corpo is None:
+            if self._corpo is None and not self._capri_ouve_falando():
                 self.portao.fechar_portao()
             self._locutor = tts.Locutor(self.voz, no_pc=self._corpo is None,
                                         dispositivo=self.dispositivo_saida,
@@ -1045,7 +1046,48 @@ class Ciclo:
             # um acordar indevido meses depois.
             self.emissor.emitir("quase_acerto", pico=evento.pico)
 
+    # ---- "Mas, Capri" (15/12/2026, pedido do Léo; substitui o "peraí" pra Capri) ----
+    # Enquanto a Capri fala ou trabalha, o microfone fica ABERTO (a entrada "NOVA -
+    # microfone sem eco" tira a voz dela) e o detector da "Hey Capri" escuta junto: ele
+    # dispara com qualquer "Capri". Disparou = ela pausa TUDO na hora (voz, cursor,
+    # tarefa) e escuta; o que ele disser depois manda (continuar, parar, desfazer, mudar).
+    def _capri_ouve_falando(self) -> bool:
+        from jarvis import som
+        return (self.persona == "capri" and self._corpo is None
+                and os.environ.get("PULSE_SOURCE") == som.SEM_ECO)
+
+    def _mas_capri(self, bloco: bytes) -> bool:
+        capri = self.cfg.capri
+        if self.persona != "capri" or capri is None or not capri.ligada:
+            return False
+        if not (self.agente.ocupado or self._locutor is not None):
+            return False
+        from jarvis import ajudante as _aj
+        if _aj.PAUSA.is_set():
+            return False
+        disparou, _ = self.ww.processar(bloco)
+        if not disparou or getattr(self.ww, "ultimo_rotulo", None) != capri.modelo_wake:
+            return False
+        self.ww.reiniciar()
+        self.vad.reiniciar()
+        self.registrador.registrar_estado("mas_capri")
+        print("  mas, capri: pausou tudo e está escutando", flush=True)
+        self._pausar(True)
+        self._descartar_falas()
+        if self._locutor is not None:
+            self._locutor.cancelar()
+        self._contar_parada = None          # calada: ela escuta, não conta onde parou
+        if self.agente.ocupado:
+            self.agente.interromper()
+        self._renovar("mas capri")
+        return True
+
     def _acordado(self, bloco: bytes) -> None:
+        if self._mas_capri(bloco):
+            return
+        if self._locutor is not None and not self._locutor.cancelado and self._capri_ouve_falando():
+            # Ela falando com o microfone aberto: só o "Mas, Capri" vale (o resto é ela).
+            return
         segmento = self.vad.processar(bloco)
         self._talvez_nivel(bloco)
 
