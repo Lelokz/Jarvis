@@ -267,6 +267,17 @@ def main() -> int:
     fonte_c = (RAIZ / "jarvis/interface/qml/CapriCompanheira.qml").read_text()
     checa("acordada, ela fica de corpo mesmo com ele usando a tela", "if (trabalhando || acordada) return true" in fonte_c)
 
+    print("-- 16/12: sem trava de verdade, arrastar e não desistir --")
+    fonte_a = (RAIZ / "jarvis/agente/agente.py").read_text()
+    checa("o Claude dela abre podendo tirar a trava", '"allow-dangerously-skip-permissions"' in fonte_a)
+    from jarvis.agente.agente import _ABRE_COISA
+    checa("reiniciar a área de trabalho (nemo-desktop) não é 'abrir escondido'", not _ABRE_COISA.search("killall nemo-desktop; nohup nemo-desktop &"))
+    checa("abrir pasta pelo nemo continua barrado no Modo Voz", bool(_ABRE_COISA.search("nemo ~/Downloads")))
+    fonte_f = (RAIZ / "jarvis/agente/ferramentas.py").read_text()
+    checa("o cursor dela sabe arrastar", '\\"arrastar\\":[x1,y1,x2,y2]' in fonte_f and "def arrastar" in (RAIZ / "jarvis/ajudante/cursor.py").read_text())
+    fonte_p = (RAIZ / "jarvis/personas/persona_capri.md").read_text()
+    checa("a Capri tem a regra de achar outro jeito", "## Não desiste: acha outro jeito" in fonte_p)
+
     print("-- WhatsApp: só no privado dele --")
     checa("nos grupos e nos outros ela não existe (fora dos prefixos)", "capri" not in familia.PREFIXOS)
     checa("o nome dela conta como mensagem do bot", familia.de_bot("♑ Capri: oi")

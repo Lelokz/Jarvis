@@ -16,6 +16,7 @@ O canal é um socket unix (uma linha JSON por pedido, uma por resposta):
     {"ir": [x, y]}                         anda até lá (responde quando chega)
     {"apontar": [x, y]}                    anda e faz a onda SEM clicar ("me mostra")
     {"clicar": [x, y], "botao": 1, "duplo": false}
+    {"arrastar": [x1, y1, x2, y2]}         segura em (x1,y1), leva até (x2,y2) e solta
     {"digitar": "texto"}  {"tecla": "ctrl+s"}  {"rolar": 3}
     {"cor": "#ff6fb5"}  {"esconder": true}  {"ping": true}
 Coordenadas: as da tela inteira, em pixels reais.
@@ -226,6 +227,20 @@ class Maos:
         if voltar:
             time.sleep(0.03)
             self.xtest.fake_input(self.d, self.X.MotionNotify, x=antes[0], y=antes[1]); self.d.sync()
+
+    def arrastar(self, x1: int, y1: int, x2: int, y2: int) -> None:
+        """Segura o botão em (x1,y1), anda aos poucos até (x2,y2) e solta (16/12: mover ícone, janela...)."""
+        antes = self.onde()
+        mover = lambda x, y: (self.xtest.fake_input(self.d, self.X.MotionNotify, x=int(x), y=int(y)), self.d.sync())
+        mover(x1, y1); time.sleep(0.08)
+        self.xtest.fake_input(self.d, self.X.ButtonPress, 1); self.d.sync(); time.sleep(0.15)
+        passos = 25
+        for i in range(1, passos + 1):
+            u = i / passos
+            mover(x1 + (x2 - x1) * u, y1 + (y2 - y1) * u); time.sleep(0.02)
+        time.sleep(0.15)
+        self.xtest.fake_input(self.d, self.X.ButtonRelease, 1); self.d.sync(); time.sleep(0.05)
+        mover(*antes)
 
     def rolar(self, vezes: int) -> None:
         b = 4 if vezes > 0 else 5
@@ -463,6 +478,14 @@ def servir() -> int:
                         time.sleep(0.05)
                         pedir_no_qt({"onda": [x, y]})
                         maos.clicar(x, y, int(pedido.get("botao", 1)), bool(pedido.get("duplo")))
+                        time.sleep(0.2)
+                    elif "arrastar" in pedido:
+                        x1, y1, x2, y2 = pedido["arrastar"]
+                        pedir_no_qt({"ir": [x1, y1]})
+                        pedir_no_qt({"onda": [x1, y1]})
+                        threading.Thread(target=pedir_no_qt, args=({"ir": [x2, y2]},), daemon=True).start()
+                        maos.arrastar(x1, y1, x2, y2)
+                        pedir_no_qt({"onda": [x2, y2]})
                         time.sleep(0.2)
                     elif "digitar" in pedido:
                         maos.digitar(str(pedido["digitar"]))

@@ -123,6 +123,14 @@ def fazer(acoes: list[dict], escala: float, lado: str = "pc") -> list[str]:
                 r = pedir({"apontar": [x, y]})
             else:
                 r = pedir({"clicar": [x, y], "duplo": chave == "clicar_duplo", "botao": 3 if chave == "clicar_direito" else 1})
+        elif "arrastar" in a:
+            x1, y1, x2, y2 = (round(v * escala) for v in a["arrastar"])
+            if AO_MIRAR is not None and lado == "pc":
+                try:
+                    AO_MIRAR(x1, y1, "arrastar")
+                except Exception:  # noqa: BLE001
+                    pass
+            r = pedir({"arrastar": [x1, y1, x2, y2]})
         elif "digitar" in a:
             r = pedir({"digitar": str(a["digitar"])})
         elif "tecla" in a:

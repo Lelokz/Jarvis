@@ -297,7 +297,7 @@ SONNET = "claude-sonnet-5-5"
 _ABRE_COISA = re.compile(
     r"(^|[;&|(]\s*|\b(?:nohup|setsid|exec|env)\s+|/)"
     r"(xdg-open|gio\s+open|gtk-launch|brave(?:-browser)?|firefox|google-chrome|chromium(?:-browser)?|"
-    r"xed|nemo|gnome-text-editor|libreoffice|vlc|mpv|wmctrl|xdotool|ydotool|code)\b")
+    r"xed|nemo(?!-desktop)|gnome-text-editor|libreoffice|vlc|mpv|wmctrl|xdotool|ydotool|code)\b")
 
 
 def etiqueta_da_voz(voz, dono: str | None = None) -> str:
@@ -483,6 +483,10 @@ class Agente:
             # "project": o CLAUDE.md da casa, que é a memória dele.
             setting_sources=["user", "project"],
             permission_mode=self.cfg.modo_permissao,
+            # 16/12/2026: sem isso o set_permission_mode("bypassPermissions") da Capri
+            # falhava SEMPRE ("not launched with --dangerously-skip-permissions") e ela
+            # continuava barrada. Só LIBERA a troca; quem começa sem trava é ninguém.
+            extra_args={"allow-dangerously-skip-permissions": None},
             # 13/11/2026: o classificador do modo auto barrou a tela_olhar quando o Léo
             # mandou ligar o Remote Control do VS Code ("acesso não autorizado"). Ele
             # autorizou de vez: a tela é dela quando ELE manda (a trava da voz, no
