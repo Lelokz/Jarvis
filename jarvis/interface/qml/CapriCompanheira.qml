@@ -77,10 +77,18 @@ Window {
         if (a && a.cheia) return
         grandona = true; grandeIni = t; ultimaGrande = t; grandeFixo = false
         st = "fora"; gl = 0; colapso = 0; proximo = null
-        grandeLugar = lugarIdeal(); grandeAlvo = alvoDe(grandeLugar)
+        grandeLugar = sortear(0); grandeAlvo = alvoDe(grandeLugar); avisouOi = false
         console.log("capri: entrada grandona -> " + JSON.stringify(grandeLugar))
     }
-    onAcordadaChanged: if (acordada) chamarGrande()
+    // 16/12/2026: o "oi" dela espera ESTE aviso (ela grandona acenando), não um tempo fixo
+    property bool avisouOi: true
+    readonly property real tImpactoOi: 0.75     // o raio bateu e ela já está acenando (EntradaGrande: 0,5 → 2,7)
+    function avisarOi() {
+        avisouOi = true
+        if (typeof ponte !== "undefined" && ponte.capriApareceu) ponte.capriApareceu()
+    }
+    function entrarAcordada() { chamarGrande(); if (!grandona) avisarOi() }   // sem entrada (repetiu em 1 min): oi já
+    onAcordadaChanged: if (acordada && ativa) entrarAcordada()
 
     // o que ele está fazendo
     property bool usando: false
@@ -170,6 +178,20 @@ Window {
         return m || noChao(Math.round(width * 0.74))
     }
     function lugarIdeal() { return (trabalhando && mira) ? melhor(mira) : melhor(null) }
+    // 16/12/2026: ela ESCOLHE de verdade (antes a conta dava sempre o mesmo ponto, x=370):
+    // sorteia entre os lugares bons, longe de onde está (`longe` px) e do mouse dele.
+    function sortear(longe) {
+        var cs = candidatos(), bons = [], nm = -1e9, pa = lugar ? pontoDo(lugar) : null
+        humor = Math.random() * 100
+        for (var i = 0; i < cs.length; i++) {
+            var p = pontoDo(cs[i])
+            if (!p || (pa && longe && Math.abs(p[0] - pa[0]) + Math.abs(p[1] - pa[1]) < longe)) continue
+            var n = nota(cs[i], null) - (lugar && mesmoLugar(cs[i], lugar) ? 9 : 0)
+            bons.push({ l: cs[i], n: n }); nm = Math.max(nm, n)
+        }
+        bons = bons.filter(function (b) { return b.n > nm - 1.6 })
+        return bons.length ? bons[Math.floor(Math.random() * bons.length)].l : melhor(null)
+    }
     function noChao(px) { return { jan: 0, modo: "empe", x: clamp(px, 60, width - 60) } }
     function lugarPerto(x, y) { return melhor({ x: x, y: y }) }
     function pontoDo(l) {
@@ -202,7 +224,7 @@ Window {
         console.log("capri: lugar " + JSON.stringify(l) + " em " + Math.round(px) + "," + Math.round(py))
         // na ponta da esquerda olha pra esquerda (as pernas pra fora da janela), na da direita, pra direita
         olhaDireita = (trabalhando && mira) ? !(mira.x < px - 40) : l.lado !== "esq"
-        vontadeEm = Math.max(vontadeEm, t + 40 + Math.random() * 70)
+        vontadeEm = Math.max(vontadeEm, t + 14 + Math.random() * 22)
         mudar("entrando")
     }
 
@@ -250,7 +272,9 @@ Window {
         if (grandona) {
             var tg = t - grandeIni
             // perto de virar raio, confere de novo pra onde ela vai (a janela pode ter mexido)
-            if (!grandeFixo && tg > 3.9) { grandeFixo = true; grandeLugar = lugarIdeal(); grandeAlvo = alvoDe(grandeLugar) }
+            if (!avisouOi && tg > tImpactoOi) avisarOi()
+            // perto de virar raio: se o lugar escolhido sumiu (a janela mexeu), escolhe outro
+            if (!grandeFixo && tg > 3.9) { grandeFixo = true; if (!lugarValido(grandeLugar)) grandeLugar = sortear(0); grandeAlvo = alvoDe(grandeLugar) }
             if (tg >= 4.42 && st === "fora") { chegar(grandeLugar); gl = 0; colapso = 0; mudar(lugar.modo) }
             if (tg >= 5.0) grandona = false
             if (st === "fora") return
@@ -303,13 +327,11 @@ Window {
         if (t - desde < 1.0 || t - avaliouEm < 0.5) return       // pensa em lugar 2x por segundo
         avaliouEm = t
         // inquieta: de tempos em tempos ela muda de lugar sozinha (o gosto do momento muda)
+        // 16/12/2026: ele reclamou que ela NUNCA se mexia sozinha (era 40–110 s e 60% de chance)
         if (!trabalhando && t > vontadeEm) {
-            vontadeEm = t + 40 + Math.random() * 70
-            humor = Math.random() * 100
-            if (Math.random() < 0.6) {
-                semApego = true; var outro = lugarIdeal(); semApego = false
-                if (!mesmoLugar(outro, lugar)) { ir(outro); return }
-            }
+            vontadeEm = t + 14 + Math.random() * 22
+            var outro = sortear(350)
+            if (!mesmoLugar(outro, lugar)) { ir(outro); return }
         }
         // a ativa mudou ou apareceu um lugar bem melhor: teleporta (onde está bem, ela fica)
         if (t - ativaMudouEm > 1.2) {
@@ -434,7 +456,7 @@ Window {
     }
     onAtivaChanged: {
         if (typeof sentidos !== "undefined") sentidos.ligar(ativa)
-        if (ativa && acordada) chamarGrande()
+        if (ativa && acordada) entrarAcordada()
     }
 
     // ---- ela -----------------------------------------------------------------

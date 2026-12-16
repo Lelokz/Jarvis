@@ -338,6 +338,11 @@ class PonteQt(QObject):
         return self._pedir({"pedir": "entrar_ajudante"})
 
     @Slot(result=bool)
+    def capriApareceu(self) -> bool:
+        """A Capri grandona já está na tela acenando (16/12): agora ela pode dar oi."""
+        return self._pedir({"pedir": "capri_apareceu"})
+
+    @Slot(result=bool)
     def fecharBarra(self) -> bool:
         """O ✕ da barra do Modo Voz (14/11): para tudo e ela dorme."""
         return self._pedir({"pedir": "fechar_barra"})

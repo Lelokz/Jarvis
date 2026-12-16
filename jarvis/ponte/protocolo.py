@@ -149,6 +149,7 @@ CLIENTES -> ASSISTENTE
          {"pedir":"parar"}                -> interrompe a tarefa (o botão Parar)
          {"pedir":"pausar"}               -> pausa/continua sem cancelar (o ❚❚ do Modo Ajudante)
          {"pedir":"fechar_barra"}         -> o ✕ da barra do Modo Voz: para tudo e ela dorme (14/11)
+         {"pedir":"capri_apareceu"}       -> a Capri grandona já está acenando: o "oi" pode sair (16/12)
          {"pedir":"sair_ajudante"}        -> a janela abriu (ou o ✕ da barra): sai do Modo Voz
          {"pedir":"entrar_ajudante"}      -> a janela sumiu (minimizou/bandeja): entra no Modo Voz
          {"pedir":"renomear", "id":"...", "titulo":"..."} -> "conversas"
@@ -236,7 +237,7 @@ DA_CONVERSA = frozenset({"estado", "nivel", "fala_trecho", "fala_nivel", "ajudan
                          "conversa_atual", "escrevendo", "capri_mira"})
 ESTADOS = ("dormindo", "ouvindo", "escutando", "pensando", "falando")
 PEDIDOS = frozenset({"ola", "falar", "memoria", "ouvir",
-                     "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante", "entrar_ajudante", "fechar_barra", "palco_resultado", "whats_escrever",
+                     "conversas", "abrir", "nova", "continuar", "cerebro", "parar", "pausar", "sair_ajudante", "entrar_ajudante", "fechar_barra", "capri_apareceu", "palco_resultado", "whats_escrever",
                      "renomear", "apagar", "som", "ajustes", "fixar",
                      "memorias", "ler_memoria", "salvar_memoria", "conexao",
                      "projetos", "code", "mudancas", "git", "novo_projeto",
@@ -298,7 +299,7 @@ def ler_pedido(linha: bytes) -> tuple[str, dict[str, Any]]:
         if not isinstance(chave, str) or not chave or len(chave) > 64 or not isinstance(erro, str):
             raise ErroDeProtocolo("'palco_resultado' sem chave")
         return tipo, {"chave": chave, "erro": erro[:4000]}
-    if tipo in ("memoria", "conversas", "nova", "parar", "pausar", "sair_ajudante", "entrar_ajudante", "fechar_barra", "memorias", "projetos", "estatisticas", "agendados", "feitos"):
+    if tipo in ("memoria", "conversas", "nova", "parar", "pausar", "sair_ajudante", "entrar_ajudante", "fechar_barra", "capri_apareceu", "memorias", "projetos", "estatisticas", "agendados", "feitos"):
         return tipo, {}
 
     # O modo code (10/11/2026): entrar num projeto ("" = sair), ver as mudanças

@@ -492,8 +492,13 @@ class Ciclo:
             # A entrada grandona: o raio cai e ela aparece em ~0,6 s. O "oi" espera ela
             # aparecer (antes ela dava oi com a tela ainda vazia). "ouvindo" primeiro: é o
             # que dispara a entrada na tela.
+            # 16/12/2026: 0,7 s fixo não bastava (a entrada demora a carregar e ele ouvia o
+            # "oi" com a tela vazia). Agora o oi espera a janela avisar que ela está acenando.
+            from jarvis.ponte.servidor import CAPRI_APARECEU
+            CAPRI_APARECEU.clear()
             self._mudar_estado("ouvindo")
-            time.sleep(0.7)
+            if not CAPRI_APARECEU.wait(4.0):
+                print("  capri: a janela não avisou a entrada em 4 s, dando oi assim mesmo", flush=True)
         self._falar(self.persona_cfg.saudacao)
         self.estado = Estado.ACORDADO
         self._renovar("janela aberta")

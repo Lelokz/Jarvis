@@ -43,6 +43,8 @@ class ServidorOcupado(RuntimeError):
 
 
 _IDS = itertools.count(1)
+# 16/12/2026: a janela avisa que a Capri grandona já está acenando (o "oi" dela espera isto)
+CAPRI_APARECEU = threading.Event()
 
 
 @dataclass(frozen=True)
@@ -647,6 +649,9 @@ class Servidor:
         elif tipo in ("code", "git", "novo_projeto"):
             valor = dados.get("caminho", "") if tipo == "code" else dados["nome"] if tipo == "novo_projeto" else dados["acao"]
             self._pedidos.put(Pedido(tipo, valor, cliente.id, cliente.quer_voz))
+        elif tipo == "capri_apareceu":
+            # quem espera é o acordar() (o laço está parado nele): marca direto
+            CAPRI_APARECEU.set()
         elif tipo in ("pausar", "sair_ajudante", "entrar_ajudante", "fechar_barra"):
             # 13/11: o ❚❚ e o ✕ da barra nunca chegavam no laço (faltava este repasse).
             # 14/11: e chegavam tarde: o ❚❚ e o ✕ marcam na hora (a fala checa no meio).
