@@ -50,6 +50,8 @@ RAIZ = Path(__file__).resolve().parents[2]
 
 
 def _conversar(pedido: dict, espera: float = 20.0) -> dict:
+    if "digitar" in pedido:      # 16/12: digita no ritmo de gente; texto longo demora mais que 20 s
+        espera = max(espera, 15 + len(pedido["digitar"]) * 0.12)
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(espera)
         s.connect(str(SOCKET))

@@ -43,6 +43,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen, QPixm
 from PySide6.QtWidgets import QApplication, QWidget
 
 from jarvis import canal
+from jarvis.ajudante import teclado
 
 SOCKET = canal.pasta() / "jarvis-cursor.sock"
 MOUSE_DELA_LIGADO = False   # 16/12 ~3h: DESLIGADO de novo (piscava com a setinha e não digitava no navegador)
@@ -196,17 +197,21 @@ class Maos:
         for kc in reversed(cods):
             self._aperta(kc, False)
 
-    def _letra(self, ch: str) -> None:
-        if ch == "\n":
-            return self.tecla("Return")
-        sym = ord(ch) if ord(ch) <= 0xff else 0x01000000 + ord(ch)
-        kc = self.d.keysym_to_keycode(sym)
-        if kc and self.d.keycode_to_keysym(kc, 0) == sym:
-            self._aperta(kc, True); self._aperta(kc, False); return
-        if kc and self.d.keycode_to_keysym(kc, 1) == sym:
-            sh = self._kc("shift"); self._aperta(sh, True); self._aperta(kc, True); self._aperta(kc, False)
-            self._aperta(sh, False); return
-        # letra sem tecla (ç, ã...): empresta uma tecla vazia por um instante
+    def _toque(self, kc: int, mods: int) -> None:
+        """Uma tecla, com Shift e/ou AltGr se a letra precisar."""
+        seguras = [k for bit, k in ((teclado.SHIFT, self._shift), (teclado.ALTGR, self._altgr)) if mods & bit]
+        for k in seguras:
+            self._aperta(k, True)
+        try:
+            self._aperta(kc, True); time.sleep(0.004); self._aperta(kc, False)
+        finally:
+            for k in reversed(seguras):
+                self._aperta(k, False)
+
+    def _emprestar_tecla(self, ch: str) -> None:
+        """Último recurso (senha com um símbolo que o teclado não tem): troca o mapa por um
+        instante. Trava o Cinnamon ~1 s por letra (medido 16/12), por isso não é o normal."""
+        sym = teclado.Receitas._sym(ch)
         minimo = self.d.display.info.min_keycode
         mapa = self.d.get_keyboard_mapping(minimo, self.d.display.info.max_keycode - minimo + 1)
         vazio = next(minimo + i for i in range(len(mapa) - 1, -1, -1) if not any(mapa[i]))
@@ -214,16 +219,25 @@ class Maos:
         self._aperta(vazio, True); self._aperta(vazio, False); time.sleep(0.02)
         self.d.change_keyboard_mapping(vazio, [(0,) * len(mapa[0])]); self.d.sync()
 
-    def digitar(self, texto: str) -> None:
-        for ch in texto:
-            self._letra(ch)
-            time.sleep(0.012)
+    def digitar(self, texto: str, colar=None) -> None:
+        """Letra por letra, no ritmo de gente, sem nunca trocar o mapa do teclado. O que não
+        tem tecla (emoji, º, travessão) vai por `colar(trecho)`."""
+        rec = teclado.Receitas(); rec.atualizar()
+        self._shift, self._altgr = self._kc("shift"), self.d.keysym_to_keycode(0xfe03) or 108
+        for trecho, teclas in teclado.pedacos(texto, rec):
+            if teclas is None:
+                if colar is not None:
+                    colar(trecho)
+                else:
+                    for ch in trecho:
+                        self._emprestar_tecla(ch)
+            else:
+                for n, (kc, mods) in enumerate(teclas):
+                    if n:
+                        time.sleep(0.012)
+                    self._toque(kc, mods)
+            time.sleep(teclado.ritmo(trecho[-1], len(texto)))
 
-    # ---- 16/12/2026 (3ª versão): o clique dela em QUALQUER programa -------------------
-    # Um 2º mouse (MPX) não serve: Brave/VS Code/Discord (Chromium) ignoram o clique dele.
-    # Então o clique é do ponteiro principal, mas INVISÍVEL: o cursor dele some, o
-    # ponteiro vai até a setinha dela, clica e volta pro lugar dele, e o cursor reaparece.
-    # Pro programa é um clique normal (foco, menus, botão direito, duplo, meio, rodinha).
     def esconder(self, sim: bool) -> None:
         try:
             raiz = self.d.screen().root
@@ -307,6 +321,53 @@ class Maos:
 
 def _suave(u: float) -> float:
     return u * u * u * (u * (6 * u - 15) + 10)
+
+
+class SempreNaFrente(threading.Thread):
+    """16/12/2026 ("não aguento mais ver o mouse da Capri por baixo das coisas"): o Linux
+    avisa na hora que uma janela ou menu abre, e a setinha volta pra frente de tudo no mesmo
+    instante. Antes ela só conferia de 1/4 em 1/4 de segundo, e menu curto ficava por cima."""
+
+    def __init__(self, janela: int, visivel) -> None:
+        super().__init__(daemon=True)
+        self.janela, self.visivel = janela, visivel
+        self.ao_abrir = None             # o mouse dela também quer saber de janela nova
+
+    def run(self) -> None:
+        while True:
+            try:
+                self._vigiar()
+            except Exception as e:  # noqa: BLE001 - perdeu a conexão: tenta de novo
+                print(f"sempre na frente: {e}", flush=True)
+                time.sleep(2)
+
+    def _vigiar(self) -> None:
+        from Xlib import X, display
+        d = display.Display()
+        raiz = d.screen().root
+        raiz.change_attributes(event_mask=X.SubstructureNotifyMask)
+        minha = d.create_resource_object("window", self.janela)
+        recentes: list[float] = []
+        while True:
+            mexeu, novas = False, []
+            for _ in range(max(1, d.pending_events())):
+                ev = d.next_event()
+                w = getattr(ev, "window", None)
+                if ev.type in (X.MapNotify, X.ConfigureNotify, X.CirculateNotify) and w is not None and w.id != self.janela:
+                    mexeu = True
+                    if ev.type == X.MapNotify:
+                        novas.append(w.id)
+            if not mexeu or not self.visivel():
+                continue
+            if raiz.query_tree().children[-1].id != self.janela:
+                minha.configure(stack_mode=X.Above); d.flush()
+                agora = time.monotonic()
+                recentes = [t for t in recentes if agora - t < 1] + [agora]
+                if len(recentes) > 40:       # outra janela também insiste em ficar na frente: não briga
+                    time.sleep(0.25)
+            if self.ao_abrir is not None:
+                for n in novas:
+                    self.ao_abrir(n)
 
 
 class Tela(QWidget):
@@ -503,6 +564,8 @@ def servir() -> int:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     tela = Tela()
+    frente = SempreNaFrente(int(tela.winId()), tela.isVisible)
+    frente.start()
     maos = Maos()
     from jarvis.ajudante.mouse_dela import MouseDela
     # 16/12/2026: pronto e testado escondido, mas DESLIGADO até o teste ao vivo com o Léo
@@ -529,6 +592,7 @@ def servir() -> int:
         acorda_py = QTimer(); acorda_py.timeout.connect(lambda: None); acorda_py.start(500)
         print(f"mouse dela pronto (id {dela.mestre})", flush=True)
     ponte = Ponte()
+    copiado: dict = {}
 
     def no_qt(pedido: dict, ev) -> None:
         if "cor" in pedido:
@@ -539,6 +603,22 @@ def servir() -> int:
             tela.ir(*pedido["ir"], ev)
         elif "onda" in pedido:
             tela.onda(*pedido["onda"]); ev.set()
+        elif "copiar" in pedido:
+            # guarda o que ele tinha copiado e põe o trecho (só emoji e símbolo sem tecla)
+            from PySide6.QtCore import QMimeData
+            area = app.clipboard()
+            for modo in (area.Mode.Clipboard, area.Mode.Selection):
+                if modo not in copiado:
+                    velho, copia = area.mimeData(modo), QMimeData()
+                    for f in (velho.formats() if velho else []):
+                        copia.setData(f, velho.data(f))
+                    copiado[modo] = copia
+                area.setText(pedido["copiar"], modo)
+            ev.set()
+        elif "descopiar" in pedido:
+            for modo, dados in copiado.items():
+                app.clipboard().setMimeData(dados, modo)
+            copiado.clear(); ev.set()
         else:
             ev.set()
     ponte.pedir.connect(no_qt)
@@ -547,6 +627,15 @@ def servir() -> int:
         ev = threading.Event()
         ponte.pedir.emit(pedido, ev)
         ev.wait(espera)
+
+    def colar(trecho: str) -> None:
+        """Cola um trecho que não tem tecla e devolve o que ele tinha copiado. Shift+Insert
+        cola tanto no navegador quanto no terminal."""
+        pedir_no_qt({"copiar": trecho})
+        try:
+            time.sleep(0.05); maos.tecla("shift+Insert"); time.sleep(0.25)
+        finally:
+            pedir_no_qt({"descopiar": True})
 
     def atender(conexao: socket.socket) -> None:
         with conexao, conexao.makefile("rwb") as f:
@@ -603,7 +692,7 @@ def servir() -> int:
                         pedir_no_qt({"onda": [x2, y2]})
                         time.sleep(0.2)
                     elif "digitar" in pedido:
-                        maos.digitar(str(pedido["digitar"]))
+                        maos.digitar(str(pedido["digitar"]), colar)
                     elif "tecla" in pedido:
                         maos.tecla(str(pedido["tecla"]))
                     elif "rolar" in pedido:
