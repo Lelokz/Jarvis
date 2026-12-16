@@ -276,6 +276,7 @@ class Tela(QWidget):
         self.pos = QPointF(area.center())
         self.anim = None                 # (ini, dur, de, para, controle, evento)
         self.ao_mover = None             # 16/12: o mouse dela anda junto com a setinha
+        self.ergueu = 0.0                # 16/12: última vez que voltou pra frente de tudo
         self.ondas: list[tuple[float, QPointF]] = []
         self.aperto_ate = 0.0
         self.parado_desde = time.monotonic()
@@ -319,12 +320,18 @@ class Tela(QWidget):
     def _acordar(self) -> None:
         if not self.isVisible():
             self.show()
+        self.raise_(); self.ergueu = time.monotonic()
         self.parado_desde = time.monotonic()
         if not self.relogio.isActive():
             self.relogio.start()
 
     def _passo(self) -> None:
         agora = time.monotonic()
+        # 16/12/2026: menu do botão direito (e outras janelinhas) nasce por cima dela; a
+        # setinha volta pra frente de tudo umas 4x por segundo enquanto aparece.
+        if agora - self.ergueu > 0.25:
+            self.ergueu = agora
+            self.raise_()
         if self.anim:
             ini, dur, de, para, ctl, evento = self.anim
             u = min(1.0, (agora - ini) / dur)
