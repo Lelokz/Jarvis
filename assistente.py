@@ -302,6 +302,7 @@ class Ciclo:
         agente: Agente,
         registrador: Registrador,
         voz_friday: tts.Voz | None = None,
+        voz_capri: tts.Voz | None = None,
         portao,
         dispositivo_saida: int | None,
         emissor: eventos.Emissor | None = None,
@@ -385,8 +386,8 @@ class Ciclo:
         # As duas personas (25/10/2026): "hey Friday" troca a voz, as frases
         # fixas e a marca no pedido; "hey Jarvis" volta. Sem a Friday no
         # config (ou sem a voz dela), fica tudo como antes.
-        # A Capri (14/12/2026) usa a voz da Friday por enquanto (a dela ainda não ficou boa).
-        self._vozes = {"jarvis": voz, "friday": voz_friday or voz, "capri": voz_friday or voz}
+        # A Capri: a voz dela desde 17/12/2026 (Voz B aprovada às cegas); sem ela, a da Friday.
+        self._vozes = {"jarvis": voz, "friday": voz_friday or voz, "capri": voz_capri or voz_friday or voz}
         self.persona = "jarvis"
         self.registrador = registrador
         self.portao = portao
@@ -2526,6 +2527,9 @@ def _montar(cfg: config.Config):
     if cfg.friday is not None and cfg.friday.ligada:
         voz_friday = tts.criar_voz_friday(cfg.tts, cfg.friday.socket, cfg.dir_vozes)
         _partida("voz da Friday", voz_friday.nome, voz_friday.segundos_de_carga)
+    voz_capri = None
+    if voz_friday is not None and cfg.capri is not None and cfg.capri.ligada:
+        voz_capri = tts.criar_voz_capri(cfg.tts, cfg.friday.socket, voz_friday)
 
     w = cfg.whatsapp
     whatsapp = WhatsApp(w.banco, w.api, w.avisar_grupos) if w.ativo else None
@@ -2584,7 +2588,7 @@ def _montar(cfg: config.Config):
     _partida("VRAM em uso", f"{_vram()}   (residente)")
     _partida("janela", f"{cfg.ciclo.janela_s:g} s")
 
-    return detector_vad, detector_ww, transcritor, voz, agente, voz_friday
+    return detector_vad, detector_ww, transcritor, voz, agente, voz_friday, voz_capri
 
 
 def _nomes_do_vocabulario(caminho: Path) -> list[str]:
@@ -2668,7 +2672,7 @@ def teste_ciclo(cfg: config.Config) -> int:
     cfg = dataclasses.replace(cfg, ciclo=config.Ciclo(janela_s=janela_curta))
 
     try:
-        detector_vad, detector_ww, transcritor, voz, agente, voz_friday = _montar(cfg)
+        detector_vad, detector_ww, transcritor, voz, agente, voz_friday, voz_capri = _montar(cfg)
     except (ErroDeCuda, ErroDoAgente, wakeword.ModeloAusente, FileNotFoundError) as e:
         print(f"\n{e}\n", file=sys.stderr)
         return 1
@@ -2680,6 +2684,7 @@ def teste_ciclo(cfg: config.Config) -> int:
         transcritor=transcritor,
         voz=voz,
         voz_friday=voz_friday,
+        voz_capri=voz_capri,
         agente=agente,
         registrador=Registrador.criar(cfg, prefixo="teste-ciclo"),
         portao=_PortaoFalso(),
@@ -2753,7 +2758,7 @@ def conversar(cfg: config.Config) -> int:
         _partida("microfone", microfone.nome_do_dispositivo(indice_entrada, entrada=True))
 
     try:
-        detector_vad, detector_ww, transcritor, voz, agente, voz_friday = _montar(cfg)
+        detector_vad, detector_ww, transcritor, voz, agente, voz_friday, voz_capri = _montar(cfg)
     except ErroDeCuda as e:
         print(f"\nCUDA não subiu:\n{e}\n", file=sys.stderr)
         return 1
@@ -2807,6 +2812,7 @@ def conversar(cfg: config.Config) -> int:
                 transcritor=transcritor,
                 voz=voz,
                 voz_friday=voz_friday,
+                voz_capri=voz_capri,
                 agente=agente,
                 registrador=registrador,
                 portao=mic,
@@ -2858,13 +2864,13 @@ def conversar(cfg: config.Config) -> int:
                                      transcrever=transcritor.transcrever_mensagem,
                                      # A resposta em áudio: a mesma voz do PC, de cada um.
                                      falar=lambda p, t: voz_no_whats.gravar(
-                                         voz_friday if p in ("friday", "capri") and voz_friday else voz, t))
+                                         (voz_capri if p == "capri" and voz_capri else voz_friday if p in ("friday", "capri") and voz_friday else voz), t))
                 grupo.start()
                 # As ligações (14/11/2026): só no número próprio da NOVA (a ponte dela atende).
                 if agente.whatsapp.nova is not None:
                     from jarvis.grupo.ligacao import Ligacoes
                     ligacoes = Ligacoes(grupo, transcritor.transcrever_mensagem,
-                                        lambda p: voz_friday if p in ("friday", "capri") and voz_friday else voz)
+                                        lambda p: (voz_capri if p == "capri" and voz_capri else voz_friday if p in ("friday", "capri") and voz_friday else voz))
                     ligacoes.start()
                     # 12/12/2026 (fase 4): o Léo no privado dela = a NOVA completa, sempre no Sonnet.
                     from dataclasses import replace as _trocar

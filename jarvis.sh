@@ -40,6 +40,8 @@ eval "$(cd "$PROJETO" && .venv/bin/python -m jarvis.vozes --shell 2>/dev/null)"
 VOZ_PY="${VOZ_PY:-$VOZ/venv/bin/python}"
 APPLIO_PY="${APPLIO_PY:-$APPLIO/.venv/bin/python}"
 friday_ligada() { pgrep -f "$PROJETO/servidor_friday.py" > /dev/null; }
+# A voz da Capri (17/12/2026): no mesmo servidor da Friday; o modelo fica no HD.
+VOZ_CAPRI="/mnt/cab1286d-6765-4c73-9c77-8d3119b4b644/Arquivo/NOVA - Voz da Capri"
 FRIDAY_ON="$(sed -n '/^\[friday\]/,/^\[/s/^ligada *= *\(true\|false\).*/\1/p' config.toml | head -1)"
 # A porta do celular (porta_remota.py): só em 127.0.0.1; o `tailscale serve`
 # a leva para os aparelhos do Léo.
@@ -117,7 +119,7 @@ if [ "$FRIDAY_ON" = "true" ] && [ -n "${VOZ_FRIDAY:-}" ] && [ -f "$VOZ_FRIDAY/mo
   mkdir -p logs
   PATH="$HOME/.local/share/lelokz-estudio/ffmpeg:$PATH" nohup "$VOZ_PY" -u \
       "$PROJETO/servidor_friday.py" --pasta "$VOZ_FRIDAY" --modelo friday-emilia-v1 \
-      --whisper "${WHISPER:-large-v3-turbo}" >> logs/servidor-friday.log 2>&1 &
+      --whisper "${WHISPER:-large-v3-turbo}" --capri-pasta "$VOZ_CAPRI" >> logs/servidor-friday.log 2>&1 &
 fi
 
 if ! ligado; then

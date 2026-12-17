@@ -33,7 +33,9 @@ A voz e o modelo são PESSOAIS (ESCOPO §4): ficam fora do git, em
 ~/.local/share/jarvis/voz-friday.
 
     servidor_friday.py [--pasta ~/.local/share/jarvis/voz-friday] [--modelo friday-emilia-v1]
-                       [--ref limpa1] [--nfe 12]
+                       [--ref limpa1] [--nfe 12] [--capri-pasta "<HD>/Arquivo/NOVA - Voz da Capri"]
+
+Desde 17/12/2026 também fala com a voz da Capri: {"texto": "...", "voz": "capri"}.
 """
 from __future__ import annotations
 
@@ -256,6 +258,12 @@ def main() -> int:
     p.add_argument("--folga", type=float, default=0.0)
     # Gerar e conferir com o Whisper: quantas tentativas no máximo (1 = não confere).
     p.add_argument("--tentativas", type=int, default=3)
+    # A voz da Capri (17/12/2026): o F5 treinado no clone da Taís Feijó, no MESMO servidor (um
+    # Whisper só na placa). O pedido escolhe com {"voz": "capri"}. Sem a pasta (HD fora), não sobe.
+    p.add_argument("--capri-pasta", default="")
+    p.add_argument("--capri-modelo", default="capri-v1")
+    p.add_argument("--capri-ref", default="capri")
+    p.add_argument("--capri-nfe", type=int, default=32)
     a = p.parse_args()
 
     # ~2,5 GB de RAM: se faltar memória (jogo aberto), o sistema derruba este
@@ -292,12 +300,31 @@ def main() -> int:
         voz = np.where(env > env.max() * 0.03)[0]
         return audio[: min(len(audio), (voz[-1] + 1) * q + int(0.15 * sr))] if len(voz) else audio
 
-    guardadas: OrderedDict[str, bytes] = OrderedDict()
     receita = hashlib.sha1(f"friday|{a.ref}|{a.nfe}|{a.modelo}|{'cru' if a.cru else 'v2'}|{a.sem_corte_inicio}|{a.folga}|{a.tentativas}".encode()).hexdigest()[:12]
-    disco = pasta / "cache" / receita
-    disco.mkdir(parents=True, exist_ok=True)
+    vozes = {"friday": {"tts": tts, "ref": ref, "ref_texto": ref_texto, "nfe": a.nfe, "disco": pasta / "cache" / receita,
+                        "guardadas": OrderedDict(), "subir_pergunta": True}}
+    # A Capri: a pergunta sai como o modelo fala. Empurrar o tom (o subir_pergunta da Friday) foi
+    # o que ele odiou em 14/12 ("velha de 82 anos"); a Voz B que ele aprovou em 17/12 é sem isso.
+    cp = Path(a.capri_pasta) if a.capri_pasta else None
+    if cp is not None and (cp / f"modelo/{a.capri_modelo}.safetensors").is_file():
+        try:
+            ctts = F5TTS(model="F5TTS_Base", ckpt_file=str(cp / f"modelo/{a.capri_modelo}.safetensors"),
+                         vocab_file=str(cp / "modelo/vocab.txt"), device="cuda")
+            carq, ctexto = utils_infer.preprocess_ref_audio_text(
+                str(cp / f"ref/{a.capri_ref}.wav"), normalizar((cp / f"ref/{a.capri_ref}.txt").read_text()), show_info=lambda *_: None)
+            crec = hashlib.sha1(f"capri|{a.capri_ref}|{a.capri_nfe}|{a.capri_modelo}|{a.tentativas}".encode()).hexdigest()[:12]
+            vozes["capri"] = {"tts": ctts, "ref": torchaudio.load(carq), "ref_texto": ctexto, "nfe": a.capri_nfe,
+                              "disco": cp / "cache" / crec, "guardadas": OrderedDict(), "subir_pergunta": False}
+        except Exception as e:  # noqa: BLE001 - sem a Capri, a Friday continua
+            print(f"voz da Capri NÃO subiu: {e}", flush=True)
+    elif cp is not None:
+        print(f"voz da Capri NÃO subiu: sem {cp}/modelo/{a.capri_modelo}.safetensors", flush=True)
+    for v in vozes.values():
+        v["disco"].mkdir(parents=True, exist_ok=True)
 
-    def gerar(frase: str, tentativas: int | None = None) -> tuple[bytes, int]:
+    def gerar(frase: str, tentativas: int | None = None, qual: str = "friday") -> tuple[bytes, int]:
+        v = vozes.get(qual) or vozes["friday"]
+        guardadas, disco = v["guardadas"], v["disco"]
         chave = normalizar(frase)
         arquivo = disco / (hashlib.sha1(chave.encode()).hexdigest() + ".pcm")
         if chave in guardadas:
@@ -311,9 +338,10 @@ def main() -> int:
         for tentativa in range(max(1, min(tentativas or a.tentativas, a.tentativas))):
             torch.manual_seed(int.from_bytes(os.urandom(4), "little"))
             marca = time.monotonic()
-            wav, taxa, _ = next(utils_infer.infer_batch_process(ref, ref_texto, [chave], tts.ema_model, tts.vocoder,
-                                                                progress=None, nfe_step=a.nfe,
-                                                                fix_duration=duracao(chave), device="cuda"))
+            wav, taxa, _ = next(utils_infer.infer_batch_process(v["ref"], v["ref_texto"], [chave], v["tts"].ema_model,
+                                                                v["tts"].vocoder, progress=None, nfe_step=v["nfe"],
+                                                                fix_duration=duracao(chave) if qual == "friday" else None,
+                                                                device="cuda"))
             bruto = np.asarray(wav, dtype=np.float32)
             gerou_s = time.monotonic() - marca
             if whisper is None:
@@ -339,7 +367,7 @@ def main() -> int:
                 audio = tirar_pedacinho(audio, taxa)
             if a.folga > 0:
                 audio = tirar_silencio_do_fim(audio, taxa)
-            if frase.strip().endswith("?") and not ABERTA.search(frase):
+            if v["subir_pergunta"] and frase.strip().endswith("?") and not ABERTA.search(frase):
                 audio = subir_pergunta(audio, taxa)
             audio = audio * (0.9 / max(1e-4, float(np.abs(audio).max())))
             pcm = (audio * 32767).astype(np.int16).tobytes()
@@ -355,14 +383,15 @@ def main() -> int:
     # Aquece de verdade: as fixas saem do cache do disco, então o modelo e o
     # Whisper só rodavam no 1º pedido, que levava o dobro (2,3 s em vez de
     # 1,2 s; medido em 25/10/2026).
-    aquecer = f"aquecendo a voz, {time.time_ns() % 1000}."
-    gerar(aquecer)
-    guardadas.pop(normalizar(aquecer), None)
-    (disco / (hashlib.sha1(normalizar(aquecer).encode()).hexdigest() + ".pcm")).unlink(missing_ok=True)
+    for qual, v in vozes.items():
+        aquecer = f"aquecendo a voz, {time.time_ns() % 1000}."
+        gerar(aquecer, qual=qual)
+        v["guardadas"].pop(normalizar(aquecer), None)
+        (v["disco"] / (hashlib.sha1(normalizar(aquecer).encode()).hexdigest() + ".pcm")).unlink(missing_ok=True)
     if os.path.exists(a.socket):
         os.unlink(a.socket)
     srv = canal.escutar(a.socket, fila=4)
-    print(f"voz da Friday pronta em {time.monotonic() - inicio:.1f}s: {a.socket}", flush=True)
+    print(f"voz da Friday{' e da Capri' if 'capri' in vozes else ''} pronta em {time.monotonic() - inicio:.1f}s: {a.socket}", flush=True)
 
     while True:
         con, _ = srv.accept()
@@ -370,11 +399,11 @@ def main() -> int:
             try:
                 pedido = json.loads(con.makefile("rb").readline() or b"{}")
                 if pedido.get("ping"):
-                    con.sendall(b'{"ok": true}\n')
+                    con.sendall(json.dumps({"ok": True, "vozes": list(vozes)}).encode() + b"\n")
                     continue
                 carregar_pronuncia(pasta / "pronuncia.txt")
                 for frase in frases(str(pedido.get("texto") or "")):
-                    pcm, taxa = gerar(frase, pedido.get("tentativas"))
+                    pcm, taxa = gerar(frase, pedido.get("tentativas"), str(pedido.get("voz") or "friday"))
                     con.sendall(json.dumps({"taxa": taxa, "n": len(pcm), "texto": frase}, ensure_ascii=False).encode()
                                 + b"\n" + pcm)
                 con.sendall(b'{"fim": true}\n')

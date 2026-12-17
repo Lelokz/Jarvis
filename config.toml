@@ -70,7 +70,7 @@ whats_oferta = "Quer responder?"
 
 [persona_capri]
 # A Capri (14/12/2026): 3ª persona, SÓ do Léo (chamada pelo nome, com a voz dele).
-# Por enquanto fala com a voz da Friday. Jeito: jarvis/personas/persona_capri.md.
+# Voz própria desde 17/12/2026 (servidor_friday.py --capri-pasta). Jeito: jarvis/personas/persona_capri.md.
 nome = "Capri"
 saudacao = "Oi, Léo!"
 indo_dormir = "Fui!"

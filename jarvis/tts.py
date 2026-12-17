@@ -494,12 +494,13 @@ class VozF5(Voz):
     _RMS_ALVO = VozKokoro._RMS_ALVO  # o mesmo volume da Kokoro, nunca acima
 
     def __init__(self, cfg: ConfigTts, reserva: Voz, espera_s: float = 45.0,
-                 rotulo: str = "jarvis dublado") -> None:
+                 rotulo: str = "jarvis dublado", qual: str | None = None) -> None:
         import os
 
         from . import canal
 
         self.rotulo = rotulo
+        self.qual = qual   # o servidor_friday.py fala com duas vozes: None = a dele (Friday)
         self.cfg = cfg
         self.reserva = reserva
         self.caminho = cfg.socket_f5 if os.path.isabs(cfg.socket_f5) else str(canal.pasta() / cfg.socket_f5)
@@ -536,7 +537,8 @@ class VozF5(Voz):
         try:
             with canal.conectar(self.caminho, timeout=2) as s:
                 s.settimeout(30)
-                s.sendall(json.dumps({"texto": texto, **({"tentativas": tentativas} if tentativas else {})},
+                s.sendall(json.dumps({"texto": texto, **({"tentativas": tentativas} if tentativas else {}),
+                                      **({"voz": self.qual} if self.qual else {})},
                                       ensure_ascii=False).encode() + b"\n")
                 arq = s.makefile("rb")
                 while True:
@@ -737,6 +739,14 @@ def criar_voz_friday(cfg: ConfigTts, socket: str, dir_vozes: Path) -> Voz:
     reserva = VozKokoro(replace(cfg, voz="pf_dora", efeito="", tom=0.0), dir_vozes)
     # Espera curta: o servidor leva ~25 s carregando; até lá vale a reserva.
     return VozF5(replace(cfg, socket_f5=socket), reserva=reserva, espera_s=5.0, rotulo="friday (Emilia)")
+
+
+def criar_voz_capri(cfg: ConfigTts, socket: str, voz_friday: Voz) -> Voz:
+    """A voz da Capri (17/12/2026): F5 treinado no clone da Taís Feijó, no mesmo servidor da
+    Friday (servidor_friday.py --capri-pasta). Reserva: a voz da Friday (o que ela usava antes)."""
+    from dataclasses import replace
+
+    return VozF5(replace(cfg, socket_f5=socket), reserva=voz_friday, espera_s=0.0, rotulo="capri (Taís)", qual="capri")
 
 
 def criar_voz(cfg: ConfigTts, dir_vozes: Path) -> Voz:
