@@ -162,6 +162,7 @@ def discos() -> list[dict]:
         lista.append({
             "tipo": "HD" if girando else "SSD",
             "ponto": ponto,
+            "disco": disco,
             "modelo": modelo[0].capitalize() if modelo else disco,
             "tamanho": round(tamanho),
             "papel": PAPEIS.get(ponto, ""),
@@ -182,13 +183,52 @@ def discos() -> list[dict]:
     return lista
 
 
+# ---------- internet e velocidade dos discos ----------
+
+def _bytes_da_internet() -> tuple[int, int]:
+    """(baixados, enviados) pelas placas de rede de verdade (sem VPN nem interface interna, que contariam dobrado)."""
+    baixou = enviou = 0
+    for linha in Path("/proc/net/dev").read_text().splitlines()[2:]:
+        nome, campos = linha.split(":", 1)
+        if Path(f"/sys/class/net/{nome.strip()}/device").exists():
+            c = campos.split()
+            baixou, enviou = baixou + int(c[0]), enviou + int(c[8])
+    return baixou, enviou
+
+
+def _bytes_do_disco(disco: str) -> tuple[int, int]:
+    """(lidos, gravados); o Linux conta em setores de 512 bytes."""
+    c = _ler(Path("/sys/block") / disco / "stat").split()
+    return (int(c[2]) * 512, int(c[6]) * 512) if len(c) > 6 else (0, 0)
+
+
+class Velocidades:
+    """Por segundo, pela diferença entre duas leituras."""
+
+    def __init__(self) -> None:
+        self._antes: dict[str, tuple[float, int, int]] = {}
+
+    def de(self, nome: str, agora: tuple[int, int]) -> tuple[float, float]:
+        t = time.monotonic()
+        antes = self._antes.get(nome)
+        self._antes[nome] = (t, *agora)
+        if antes is None or t <= antes[0]:
+            return 0.0, 0.0
+        return max(0, agora[0] - antes[1]) / (t - antes[0]), max(0, agora[1] - antes[2]) / (t - antes[0])
+
+
 # ---------- tudo junto ----------
 
 class Monitor:
     def __init__(self) -> None:
         self.cpu = Processador()
+        self.velocidades = Velocidades()
 
     def ler(self) -> dict:
+        lista = discos()
+        for d in lista:
+            d["lendo"], d["gravando"] = self.velocidades.de(d["disco"], _bytes_do_disco(d["disco"]))
+        baixando, enviando = self.velocidades.de("internet", _bytes_da_internet())
         return {"hora": time.time(), "gpu": gpu(),
                 "cpu": {"nome": self.cpu.nome, "nucleos": self.cpu.nucleos, "uso": self.cpu.uso(), "temp": temp_cpu()},
-                "ram": ram(), "discos": discos()}
+                "ram": ram(), "discos": lista, "internet": {"baixando": baixando, "enviando": enviando}}
