@@ -129,7 +129,8 @@ def arvore(limite=500) -> str:
     linhas = []
     for raiz in RAIZES:
         linhas.append(str(raiz))
-        for atual, pastas, _ in os.walk(raiz):
+        # followlinks: Documentos e Vídeos têm atalhos pro HD desde 19/12/2026 (o nível 3 já limita).
+        for atual, pastas, _ in os.walk(raiz, followlinks=True):
             pastas[:] = sorted(d for d in pastas if not d.startswith("."))
             nivel = len(Path(atual).relative_to(raiz).parts)
             if nivel >= 3:
