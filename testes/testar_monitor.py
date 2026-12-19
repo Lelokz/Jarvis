@@ -124,7 +124,7 @@ def limpeza(tmp):
 def tela(tmp):
     """Clica de verdade na janela escondida, com uma lista inventada."""
     import shiboken6
-    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtCore import QEventLoop, QPoint, QPointF, Qt, QTimer
     from PySide6.QtGui import QWheelEvent, QGuiApplication
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtTest import QTest
@@ -145,6 +145,9 @@ def tela(tmp):
     disco = lambda: {"usado": 50, "livre": 50, "total": 100, "quando": time.time(), "grupos": [{"nome": "Grupo", "gb": 50, "partes": [{"nome": "Pedaço", "gb": 50}]}]}
     espaco.medir_ssd, espaco.medir_hd = disco, lambda: None
 
+    def pausa(ms):                # o qWait do Qt segura as outras threads do Python; este não
+        l = QEventLoop(); QTimer.singleShot(ms, l.quit); l.exec()
+
     def provar(raiz, dados):
         w = shiboken6.wrapInstance(shiboken6.getCppPointer(raiz)[0], QQuickWindow)
         def todos(i):
@@ -154,17 +157,17 @@ def tela(tmp):
                     yield from todos(f)
         def com(prop, valor): return [i for i in todos(w.contentItem()) if i.property(prop) == valor]
         def meio(i): return i.mapToScene(QPointF(i.width() / 2, i.height() / 2)).toPoint()
-        def clica(i): QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, meio(i)); QTest.qWait(250)
+        def clica(i): QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, meio(i)); pausa(250)
         def ate(c, s=4):
             fim = time.time() + s
-            while time.time() < fim and not c(): QTest.qWait(80)
+            while time.time() < fim and not c(): pausa(80)
             return c()
         def roda(i, n):
             p = QPointF(meio(i))
             for _ in range(n):
                 ev = QWheelEvent(p, p, QPoint(), QPoint(0, -120), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
                 ev.setTimestamp(int(time.monotonic() * 1000))      # o Qt usa a hora para a velocidade
-                QGuiApplication.sendEvent(w, ev); QTest.qWait(30)
+                QGuiApplication.sendEvent(w, ev); pausa(30)
         clica(com("text", "Programas")[0])
         checa("clicar na aba troca", dados.aba == 1 and ate(lambda: com("text", "P00")))
         lista = next(i for i in todos(w.contentItem()) if i.objectName() == "listaProgramas")
@@ -174,19 +177,21 @@ def tela(tmp):
         barra = next(i for i in todos(lista) if i.property("minimumSize") == 0.1)
         x = barra.mapToScene(QPointF(barra.width() / 2, 0)).toPoint()
         def arrasta(de, para):
-            QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(x.x(), x.y() + de)); QTest.qWait(40)
-            for k in range(1, 9): QTest.mouseMove(w, QPoint(x.x(), x.y() + de + (para - de) * k // 8)); QTest.qWait(20)
-            QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(x.x(), x.y() + para)); QTest.qWait(200)
+            QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(x.x(), x.y() + de)); pausa(40)
+            for k in range(1, 9): QTest.mouseMove(w, QPoint(x.x(), x.y() + de + (para - de) * k // 8)); pausa(20)
+            QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(x.x(), x.y() + para)); pausa(200)
         meio_da_alca = int(barra.height() * (barra.property("position") + barra.property("size") / 2))
         arrasta(meio_da_alca, int(barra.height()) - 4)
         checa("segurar a barra leva até o fim", lista.property("atYEnd") and com("text", "Linux e Mint"))
-        arrasta(int(barra.height()) - 20, 2); lista.setProperty("contentY", lista.property("originY")); QTest.qWait(200)
+        arrasta(int(barra.height()) - 20, 2); lista.setProperty("contentY", lista.property("originY")); pausa(200)
         nomes = lambda: [i.property("text") for i in sorted(todos(lista), key=lambda i: meio(i).y()) if str(i.property("text")).startswith("P0")][:4]
         primeiro = nomes()
-        QTest.mouseMove(w, meio(lista)); QTest.qWait(100); Falso.vira = True; QTest.qWait(1600)
+        QTest.mouseMove(w, meio(lista)); pausa(300); primeiro = nomes(); Falso.vira = True; pausa(1600)
         checa("com o mouse em cima a ordem não muda", nomes() == primeiro)
+        QTest.mouseMove(w, meio(next(i for i in com("rotulo", "Fechar") if 200 < meio(i).y() < 600))); pausa(1300)
+        checa("em cima do botão também não muda", nomes() == primeiro)
         QTest.mouseMove(w, QPoint(400, 8)); checa("mouse fora: reordena", ate(lambda: nomes() != primeiro))
-        Falso.vira = False; QTest.qWait(1300)
+        Falso.vira = False; pausa(1300)
         clica(com("rotulo", "Forçar")[0]); checa("botão forçar no travado", pedidos[-1:] == [("forcar", "P01")])
         b = next(i for i in com("rotulo", "Fechar") if 200 < meio(i).y() < 600); y = meio(b).y()
         alvo = min((i for i in todos(lista) if str(i.property("text")).startswith("P") and len(i.property("text")) == 3), key=lambda i: abs(meio(i).y() - y)).property("text")

@@ -229,6 +229,20 @@ class Programas:
         feito[pid] = r or ("", "")
         return feito[pid]
 
+    def de(self, pid: int) -> tuple[str, str]:
+        """(nome, ícone) do programa dono de um processo só, sem ler o PC inteiro."""
+        p, um = {}, pid
+        while um > 1 and um not in p:
+            try:
+                comm, pai, _, _ = _estat(um)
+                uid = os.stat(f"/proc/{um}").st_uid
+                p[um] = {"comm": comm, "pai": pai, "uid": uid, "cmd": Path(f"/proc/{um}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace").strip() or comm,
+                         "cg": Path(f"/proc/{um}/cgroup").read_text() if uid == EU else ""}
+            except (OSError, ValueError, IndexError):
+                break
+            um = pai
+        return self._dono(pid, p, {}, {}) if pid in p else ("", "")
+
     def _por_ele_mesmo(self, x: dict, exe: str) -> tuple[str, str] | None:
         cmd, comm = x["cmd"], x["comm"]
         if x["uid"] != EU:

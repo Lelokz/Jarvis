@@ -403,7 +403,7 @@ Window {
         // Com o mouse na lista a ordem congela: o botão não foge do clique. Guardado dentro de um
         // objeto para mudar sem avisar o QML (senão a conta de `linhas` chama ela mesma).
         readonly property var memoria: ({ posicao: {} })
-        readonly property var linhas: montar(programas, ordem, areaLista.containsMouse || lista.rolando)
+        readonly property var linhas: montar(programas, ordem, mouseNaLista.hovered || lista.rolando)
 
         function montar(p, ordem, parada) {
             var k = ordem === 0 ? "mem" : "cpu", fixa = ap.memoria.posicao, r = [], nova = {}
@@ -432,54 +432,58 @@ Window {
             Escolha { opcoes: ["Memória", "Processador"]; atual: ap.ordem; onEscolhida: (q) => ap.ordem = q }
         }
         Rectangle { x: 1; y: 70; width: parent.width - 2; height: 1; color: traco }
-        MouseArea { id: areaLista; anchors.fill: lista; hoverEnabled: true; acceptedButtons: Qt.NoButton }
-        ListView {
-            id: lista
-            objectName: "listaProgramas"
-            readonly property bool rolando: moving || rolagem.pressed
+        Item {
             anchors { fill: parent; topMargin: 71; bottomMargin: 8 }
-            clip: true; model: ap.linhas.length; boundsBehavior: Flickable.StopAtBounds
-            C.ScrollBar.vertical: Rolagem { id: rolagem }
-            delegate: Item {
-                id: linha
-                readonly property var p: ap.linhas[index] || ({ titulo: "", quantos: 0, vazio: "" })
-                readonly property bool cabeca: p.titulo !== undefined
-                readonly property bool fixo: !cabeca && (p.sistema || p.servico)
-                readonly property real larg: Math.max(130, width * 0.15)
-                readonly property real largMem: Math.max(170, width * 0.22)
-                width: ListView.view.width; height: cabeca ? (p.vazio ? 62 : 38) : 56
-                T { visible: linha.cabeca; x: 22; y: 15; text: linha.cabeca ? linha.p.titulo.toUpperCase() + "  ·  " + linha.p.quantos : ""; color: textoFraco; font { pixelSize: 11; letterSpacing: 1.1; weight: Font.DemiBold } }
-                T { visible: linha.cabeca && linha.p.vazio !== ""; x: 22; y: 36; text: linha.cabeca ? linha.p.vazio : ""; color: textoFraco; font.pixelSize: 12 }
-                Loader {
-                    anchors.fill: parent; active: !linha.cabeca
-                    sourceComponent: Item {
-                        readonly property var p: linha.p
-                        readonly property bool travado: p.estado === "travado"
-                        Rectangle { anchors { fill: parent; leftMargin: 8; rightMargin: 16; topMargin: 1; bottomMargin: 1 } radius: 10
-                            color: travado ? Qt.rgba(1, 0.42, 0.42, 0.07) : sobre.hovered ? "#18202c" : "transparent" }
-                        HoverHandler { id: sobre }
-                        Icone { x: 22; anchors.verticalCenter: parent.verticalCenter; nome: p.icone || ""; letra: p.nome || "" }
-                        Column {
-                            x: 66; anchors.verticalCenter: parent.verticalCenter; width: colCpu.x - 80; spacing: 2
-                            T { width: parent.width; elide: Text.ElideRight; text: p.nome || ""; font { pixelSize: 14; weight: Font.Medium } }
-                            T { width: parent.width; elide: Text.ElideRight; font.pixelSize: 12; color: travado ? vermelho : textoFraco
-                                text: travado ? (p.aberto ? "Não fechou. Veja se pede pra salvar" : "Não fechou sozinho") : p.sistema ? "O próprio sistema, não dá pra fechar" : p.servico ? "Serviço do sistema" : p.n === 1 ? "1 processo" : p.n + " processos juntos" }
-                        }
-                        Column {
-                            id: colCpu; x: parent.width - 166 - linha.largMem - 36 - linha.larg; width: linha.larg; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                            T { text: virgula(p.cpu || 0, p.cpu >= 0.05 && p.cpu < 10 ? 1 : 0) + "% do processador"; color: ap.ordem === 1 ? texto : textoMedio; font.pixelSize: 12 }
-                            Barra { width: parent.width; height: 5; fracao: (p.cpu || 0) / 100; corBarra: corPara(p.cpu, "uso") }
-                        }
-                        Column {
-                            x: parent.width - 166 - linha.largMem; width: linha.largMem; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                            T { text: tamanho(p.mem || 0) + " de memória"; color: ap.ordem === 0 ? texto : textoMedio; font.pixelSize: 12 }
-                            Barra { width: parent.width; height: 5; fracao: (p.mem || 0) / ram.total; corBarra: corPara(100 * (p.mem || 0) / ram.total, "uso") }
-                        }
-                        Botao {
-                            visible: !linha.fixo; anchors { right: parent.right; rightMargin: 28; verticalCenter: parent.verticalCenter }
-                            rotulo: travado ? "Forçar" : p.estado === "fechando" ? "Fechando…" : "Fechar"
-                            cor: travado ? vermelho : textoMedio; cheio: travado; ativo: p.estado !== "fechando"
-                            onClicado: travado ? monitor.forcar(p.nome) : monitor.fechar(p.nome)
+            // No pai da lista: continua valendo com o mouse em cima de um botão de dentro dela.
+            HoverHandler { id: mouseNaLista }
+            ListView {
+                id: lista
+                objectName: "listaProgramas"
+                readonly property bool rolando: moving || rolagem.pressed
+                anchors.fill: parent
+                clip: true; model: ap.linhas.length; boundsBehavior: Flickable.StopAtBounds
+                C.ScrollBar.vertical: Rolagem { id: rolagem }
+                delegate: Item {
+                    id: linha
+                    readonly property var p: ap.linhas[index] || ({ titulo: "", quantos: 0, vazio: "" })
+                    readonly property bool cabeca: p.titulo !== undefined
+                    readonly property bool fixo: !cabeca && (p.sistema || p.servico)
+                    readonly property real larg: Math.max(130, width * 0.15)
+                    readonly property real largMem: Math.max(170, width * 0.22)
+                    width: ListView.view.width; height: cabeca ? (p.vazio ? 62 : 38) : 56
+                    T { visible: linha.cabeca; x: 22; y: 15; text: linha.cabeca ? linha.p.titulo.toUpperCase() + "  ·  " + linha.p.quantos : ""; color: textoFraco; font { pixelSize: 11; letterSpacing: 1.1; weight: Font.DemiBold } }
+                    T { visible: linha.cabeca && linha.p.vazio !== ""; x: 22; y: 36; text: linha.cabeca ? linha.p.vazio : ""; color: textoFraco; font.pixelSize: 12 }
+                    Loader {
+                        anchors.fill: parent; active: !linha.cabeca
+                        sourceComponent: Item {
+                            readonly property var p: linha.p
+                            readonly property bool travado: p.estado === "travado"
+                            Rectangle { anchors { fill: parent; leftMargin: 8; rightMargin: 16; topMargin: 1; bottomMargin: 1 } radius: 10
+                                color: travado ? Qt.rgba(1, 0.42, 0.42, 0.07) : sobre.hovered ? "#18202c" : "transparent" }
+                            HoverHandler { id: sobre }
+                            Icone { x: 22; anchors.verticalCenter: parent.verticalCenter; nome: p.icone || ""; letra: p.nome || "" }
+                            Column {
+                                x: 66; anchors.verticalCenter: parent.verticalCenter; width: colCpu.x - 80; spacing: 2
+                                T { width: parent.width; elide: Text.ElideRight; text: p.nome || ""; font { pixelSize: 14; weight: Font.Medium } }
+                                T { width: parent.width; elide: Text.ElideRight; font.pixelSize: 12; color: travado ? vermelho : textoFraco
+                                    text: travado ? (p.aberto ? "Não fechou. Veja se pede pra salvar" : "Não fechou sozinho") : p.sistema ? "O próprio sistema, não dá pra fechar" : p.servico ? "Serviço do sistema" : p.n === 1 ? "1 processo" : p.n + " processos juntos" }
+                            }
+                            Column {
+                                id: colCpu; x: parent.width - 166 - linha.largMem - 36 - linha.larg; width: linha.larg; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                                T { text: virgula(p.cpu || 0, p.cpu >= 0.05 && p.cpu < 10 ? 1 : 0) + "% do processador"; color: ap.ordem === 1 ? texto : textoMedio; font.pixelSize: 12 }
+                                Barra { width: parent.width; height: 5; fracao: (p.cpu || 0) / 100; corBarra: corPara(p.cpu, "uso") }
+                            }
+                            Column {
+                                x: parent.width - 166 - linha.largMem; width: linha.largMem; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                                T { text: tamanho(p.mem || 0) + " de memória"; color: ap.ordem === 0 ? texto : textoMedio; font.pixelSize: 12 }
+                                Barra { width: parent.width; height: 5; fracao: (p.mem || 0) / ram.total; corBarra: corPara(100 * (p.mem || 0) / ram.total, "uso") }
+                            }
+                            Botao {
+                                visible: !linha.fixo; anchors { right: parent.right; rightMargin: 28; verticalCenter: parent.verticalCenter }
+                                rotulo: travado ? "Forçar" : p.estado === "fechando" ? "Fechando…" : "Fechar"
+                                cor: travado ? vermelho : textoMedio; cheio: travado; ativo: p.estado !== "fechando"
+                                onClicado: travado ? monitor.forcar(p.nome) : monitor.fechar(p.nome)
+                            }
                         }
                     }
                 }
